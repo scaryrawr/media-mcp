@@ -30,6 +30,15 @@ lives in `.pi/mcp.json`.
   (`run_cancellable` in `media_server.rs`); the upstream backend may still
   finish the work.
 
+## Stop validation (OpenCode plugin)
+
+`.opencode/plugins/rust-checks/index.ts` runs `cargo fmt --check` and
+`cargo clippy --all-targets -- -D warnings` when an agent turn ends in this
+project. On failure it injects a "Stop validation failed" hand-back with the
+findings (up to 3 hand-backs per turn). If you receive that hand-back, fix the
+reported findings and rerun the checks — the pre-commit hook enforces the same
+gates.
+
 ## Tests
 
 - `cargo test` is fully hermetic — no backend or services needed.
