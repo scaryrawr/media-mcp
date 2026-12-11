@@ -1,0 +1,81 @@
+# media-mcp
+
+An MCP server that gives any MCP client image generation and editing tools,
+backed by an OpenAI-compatible image API (e.g. omlx). Images are saved to
+local files and returned as absolute paths.
+
+## Tools
+
+When configured, the server exposes two tools:
+
+- **`generate_image`** — create one or more images from a text prompt.
+- **`edit_image`** — edit one or more existing images with a text prompt;
+  source files are never modified.
+
+The server describes its own parameters, so your MCP client sees the full
+schemas when it lists the tools. Both tools save results to local files and
+return their absolute paths as JSON.
+
+## Install
+
+Requires a Rust toolchain (1.85+); installation compiles from source:
+
+```sh
+cargo install --git https://github.com/scaryrawr/media-mcp
+```
+
+The `media-mcp` binary lands in `~/.cargo/bin` — make sure that's on your
+`PATH`. To work from a local clone instead, use `cargo build --release` and
+run `target/release/media-mcp`.
+
+## Configure
+
+The server is configured entirely with environment variables:
+
+| Variable      | Required         | Default                     | Description                                             |
+| ------------- | ---------------- | --------------------------- | ------------------------------------------------------- |
+| `IMAGE_MODEL` | to expose tools  | —                           | Image model to use, e.g. `Qwen-Image-2.1-Turbo`.        |
+| `BASE_URL`    | no               | `http://127.0.0.1:8000/v1` | OpenAI-compatible API base URL.                         |
+| `API_KEY`     | no               | —                           | Sent as `Authorization: Bearer` when set.               |
+
+**The tools only appear when `IMAGE_MODEL` is set.** Without it the server
+advertises no tools at all, rather than tools that always fail. The backend
+does not need to be running at startup — it is only contacted when a tool is
+called.
+
+## Connect a client
+
+The server speaks MCP over stdio. Example client configuration:
+
+```json
+{
+  "mcpServers": {
+    "media": {
+      "command": "media-mcp",
+      "env": {
+        "BASE_URL": "http://127.0.0.1:8000/v1",
+        "IMAGE_MODEL": "Qwen-Image-2.1-Turbo"
+      }
+    }
+  }
+}
+```
+
+If your MCP client can't resolve `media-mcp` from your shell `PATH`, use the
+absolute path printed by `which media-mcp`. A working example for the Pi
+coding agent ships in [.pi/mcp.json](.pi/mcp.json).
+
+## Behavior notes
+
+- **No server-side timeout.** Local image generation can take several minutes;
+  give your MCP client a generous request timeout (the Pi config uses 900s).
+- **Cancellation** stops the server waiting on the upstream API, but the
+  backend may still finish the request.
+- `~` in `output_path` and source image paths is expanded to `$HOME`.
+- Without `output_path`, files land in the system temp directory with a
+  timestamp-based name and an extension matching the image format.
+
+## Contributing
+
+See [AGENTS.md](AGENTS.md) for development commands, architecture notes, and
+test conventions.
