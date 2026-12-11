@@ -1,0 +1,15 @@
+{
+  "$schema": "https://pi.dev/schemas/mcp.schema.json",
+  "mcpServers": {
+    "media": {
+      "command": "./target/debug/media-mcp",
+      "cwd": ".",
+      "description": "Media generation: image generation/editing via a local OpenAI-compatible API",
+      "timeout": 900,
+      "env": {
+        "BASE_URL": "http://localhost:8000/v1",
+        "IMAGE_MODEL": "Qwen-Image-2.1-Turbo"
+      }
+    }
+  }
+}

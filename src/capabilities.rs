@@ -1,0 +1,86 @@
+//! Media capability traits injected into the media server.
+//!
+//! This layer is deliberately MCP-agnostic: providers exchange plain bytes
+//! and neutral parameters, own their backend configuration, and surface
+//! problems as [`MediaError`], which the tool boundary maps onto MCP errors.
+
+use async_trait::async_trait;
+
+/// Errors raised by media capabilities, mapped to MCP errors at the tool boundary.
+#[derive(Debug)]
+pub enum MediaError {
+    /// The caller's request was invalid (maps to MCP `invalid_params`).
+    InvalidRequest(String),
+    /// The capability cannot perform this operation (maps to MCP `invalid_params`).
+    #[expect(
+        dead_code,
+        reason = "reserved for providers that cannot perform a specific operation, e.g. a model without selective-edit support"
+    )]
+    Unsupported(String),
+    /// Required configuration is missing (maps to MCP `internal_error`).
+    Configuration(String),
+    /// The upstream media API failed (maps to MCP `internal_error`).
+    Upstream(String),
+}
+
+impl std::fmt::Display for MediaError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            MediaError::InvalidRequest(message)
+            | MediaError::Unsupported(message)
+            | MediaError::Configuration(message)
+            | MediaError::Upstream(message) => write!(f, "{message}"),
+        }
+    }
+}
+
+impl std::error::Error for MediaError {}
+
+/// A source image handed to a capability as raw bytes with a MIME type.
+#[derive(Debug, Clone)]
+pub struct SourceImage {
+    pub bytes: Vec<u8>,
+    pub mime_type: String,
+}
+
+/// An image produced by a capability.
+#[derive(Debug, Clone)]
+pub struct GeneratedImage {
+    pub bytes: Vec<u8>,
+    pub mime_type: String,
+}
+
+/// Parameters for text-to-image generation.
+#[derive(Debug, Clone)]
+pub struct GenerateImageParams {
+    pub prompt: String,
+    pub size: Option<String>,
+    pub n: u32,
+}
+
+/// Parameters for editing one or more source images.
+#[derive(Debug, Clone)]
+pub struct EditImageParams {
+    pub prompt: String,
+    pub sources: Vec<SourceImage>,
+    pub size: Option<String>,
+    pub n: u32,
+}
+
+/// An injectable image generation/editing capability (for example an
+/// OpenAI-compatible image endpoint). Implementations own their configuration,
+/// model selection, and transport details.
+#[async_trait]
+pub trait ImageProvider: Send + Sync {
+    /// Short identifier used in status reports and tool results (e.g. `omlx`).
+    fn name(&self) -> &str;
+
+    /// Generate one or more images from a text prompt.
+    async fn generate(
+        &self,
+        params: GenerateImageParams,
+    ) -> Result<Vec<GeneratedImage>, MediaError>;
+
+    /// Edit one or more source images according to a text prompt.
+    async fn edit(&self, params: EditImageParams) -> Result<Vec<GeneratedImage>, MediaError>;
+}

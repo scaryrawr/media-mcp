@@ -1,0 +1,11 @@
+#!/bin/sh
+# Pre-commit gate: formatting and lints must stay clean.
+# Enable with: git config core.hooksPath hooks
+set -e
+
+if ! cargo fmt --check; then
+    echo "cargo fmt --check failed; run cargo fmt and re-stage" >&2
+    exit 1
+fi
+
+cargo clippy --all-targets -- -D warnings
