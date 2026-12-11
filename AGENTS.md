@@ -2,20 +2,8 @@
 
 `media-mcp`: Rust binary crate implementing an MCP stdio server (via `rmcp`)
 that exposes image generation/editing tools backed by an OpenAI-compatible
-image API (e.g. omlx). Rust edition 2024 (Rust 1.85+).
-
-## Commands
-
-- `cargo run` speaks MCP over stdio: run bare, it just blocks on stdin. Drive
-  it with an MCP client; local wiring lives in `.pi/mcp.json` (debug binary,
-  `IMAGE_MODEL=Qwen-Image-2.1-Turbo`, backend on port 8000).
-- `cargo test` — unit tests plus `tests/e2e.rs`; fully hermetic (no backend,
-  no services). Focused: `cargo test --test e2e` or `cargo test <name>`.
-- CI gate on PRs, same as `hooks/pre-commit`: `cargo fmt --check` →
-  `cargo clippy --all-targets -- -D warnings` → `cargo test`. The hook runs
-  only fmt + clippy and is enabled in this clone via `core.hooksPath=hooks`.
-  Run `cargo fmt` after edits; if the hook blocks a commit, fix the drift or
-  clippy warning rather than bypassing it.
+image API (e.g. omlx). Local MCP client wiring (debug binary, model, env)
+lives in `.pi/mcp.json`.
 
 ## Configuration (`src/config.rs`, env vars read once at startup)
 
@@ -44,7 +32,8 @@ image API (e.g. omlx). Rust edition 2024 (Rust 1.85+).
 
 ## Tests
 
-- `tests/e2e.rs` spawns the built binary (`CARGO_BIN_EXE_media-mcp`) with a
+- `cargo test` is fully hermetic — no backend or services needed.
+  `tests/e2e.rs` spawns the built binary (`CARGO_BIN_EXE_media-mcp`) with a
   cleared environment and a raw JSON-RPC handshake, asserting only which tools
   are advertised for a given env. It never calls an image API; follow the same
-  hermetic pattern for new e2e cases.
+  pattern for new e2e cases.
