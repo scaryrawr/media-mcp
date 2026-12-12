@@ -6,6 +6,7 @@ use rmcp::{ServiceExt, transport::stdio};
 
 mod capabilities;
 mod config;
+mod image_server;
 mod media_server;
 mod providers;
 
@@ -22,7 +23,10 @@ async fn main() -> Result<()> {
     } else {
         None
     };
-    let media_server = MediaServer::new(media_server::Providers { image });
+    let media_server = MediaServer::new(
+        media_server::Providers { image },
+        vec![image_server::image_tool_family],
+    );
     let service = media_server.serve(stdio()).await?;
     service.waiting().await?;
     Ok(())

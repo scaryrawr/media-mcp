@@ -17,11 +17,17 @@ lives in `.pi/mcp.json`.
 
 - `src/capabilities.rs` is deliberately MCP-agnostic: providers exchange plain
   bytes and neutral params and report `MediaError`; only `src/media_server.rs`
-  maps errors to MCP and owns the tool surface. Keep backend concerns out of
-  `media_server.rs`, MCP types out of `capabilities.rs`/`providers/`.
-- Tool registration is a manual `ToolRouter` in `MediaServer::tool_router()`,
-  not the `#[tool_router]` derive, because image tools are conditional on a
-  provider being configured. Don't replace it with the derive.
+  maps errors to MCP and assembles the tool surface. Each media family owns
+  its tools in a sibling module (`src/image_server.rs`) and contributes them
+  as a `ToolFamily` fn passed to `MediaServer::new` (see
+  `image_server::image_tool_family`), so `media_server.rs` never names a media
+  type. Keep backend concerns out of `media_server.rs`, MCP types out of
+  `capabilities.rs`/`providers/`.
+- Tool registration is a manual `ToolRouter` assembled in
+  `MediaServer::tool_router()` from the registered `ToolFamily` fns, not the
+  `#[tool_router]` derive, because families are conditional on their provider
+  being configured (a family returns no routes when unconfigured). Don't
+  replace it with the derive.
 - `src/providers/openai_image.rs`: generation posts JSON to `/images/generations`;
   editing posts multipart to `/images/edits` (one `image[]` part per source).
   The HTTP client has no timeout on purpose — local generation can take very
