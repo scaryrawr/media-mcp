@@ -4,11 +4,12 @@
     "media": {
       "command": "./target/debug/media-mcp",
       "cwd": ".",
-      "description": "Media generation: image generation/editing via a local OpenAI-compatible API",
+      "description": "Media generation: image generation/editing and text-to-speech via a local OpenAI-compatible API",
       "timeout": 900,
       "env": {
         "BASE_URL": "http://localhost:8000/v1",
-        "IMAGE_MODEL": "Qwen-Image-2.1-Turbo"
+        "IMAGE_MODEL": "Ideogram-4.6-dev",
+        "TTS_MODEL": "Breeze-TTS-2-mlx"
       }
     }
   }
