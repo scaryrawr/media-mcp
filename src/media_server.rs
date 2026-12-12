@@ -5,12 +5,13 @@
 //! functions it was constructed with, and provides the plumbing shared by
 //! all families — cancellation, MCP error mapping, and small string/path
 //! helpers. Families never live here: each media type owns its tools in a
-//! sibling module (image tools in [`crate::image_server`]) and contributes
-//! them as a family function, so adding media support never grows this file.
+//! sibling module (image tools in [`crate::image_server`], audio tools in
+//! [`crate::tts_server`]) and contributes them as a family function, so
+//! adding media support never grows this file.
 
 use std::sync::Arc;
 
-use crate::capabilities::{ImageProvider, MediaError};
+use crate::capabilities::{ImageProvider, MediaError, TtsProvider};
 use rmcp::{
     ErrorData as McpError,
     handler::server::router::tool::{ToolRoute, ToolRouter},
@@ -24,6 +25,7 @@ use tokio_util::sync::CancellationToken;
 #[derive(Clone)]
 pub struct Providers {
     pub image: Option<Arc<dyn ImageProvider>>,
+    pub tts: Option<Arc<dyn TtsProvider>>,
 }
 
 impl std::fmt::Debug for Providers {
@@ -33,12 +35,13 @@ impl std::fmt::Debug for Providers {
                 "image",
                 &self.image.as_ref().map(|provider| provider.name()),
             )
+            .field("tts", &self.tts.as_ref().map(|provider| provider.name()))
             .finish()
     }
 }
 
-/// Contributes the MCP tool routes for one media family (images today;
-/// video, audio, ... tomorrow). A family inspects the [`Providers`] and
+/// Contributes the MCP tool routes for one media family (images and TTS
+/// today; STT, video, ... tomorrow). A family inspects the [`Providers`] and
 /// returns its routes — or none at all when its provider is not configured,
 /// so an unconfigured family is simply never advertised.
 pub type ToolFamily = fn(&Providers) -> Vec<ToolRoute<MediaServer>>;

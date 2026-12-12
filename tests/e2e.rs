@@ -1,6 +1,6 @@
 //! End-to-end tests that drive the built `media-mcp` binary over stdio with a
 //! minimal MCP handshake and check which tools the server advertises for a
-//! given configuration. Image generation itself is never exercised (there is
+//! given configuration. Media generation itself is never exercised (there is
 //! no backend); what these pin down is tool registration as a function of the
 //! environment the server is launched with.
 
@@ -173,4 +173,45 @@ async fn blank_image_model_registers_no_tools() {
     server.initialize().await;
 
     assert!(server.list_tools().await.is_empty());
+}
+
+#[tokio::test]
+async fn tts_model_configured_registers_the_speech_tool() {
+    let mut server = Session::spawn(&[
+        ("BASE_URL", "http://127.0.0.1:9/v1"),
+        ("TTS_MODEL", "test-tts-model"),
+    ])
+    .await;
+    server.initialize().await;
+
+    let names = tool_names(&server.list_tools().await);
+    assert_eq!(names, ["generate_speech"]);
+}
+
+#[tokio::test]
+async fn image_and_tts_models_register_all_tools() {
+    let mut server = Session::spawn(&[
+        ("BASE_URL", "http://127.0.0.1:9/v1"),
+        ("IMAGE_MODEL", "test-model"),
+        ("TTS_MODEL", "test-tts-model"),
+    ])
+    .await;
+    server.initialize().await;
+
+    let names = tool_names(&server.list_tools().await);
+    assert_eq!(names, ["edit_image", "generate_image", "generate_speech"]);
+}
+
+#[tokio::test]
+async fn blank_tts_model_registers_no_tts_tools() {
+    let mut server = Session::spawn(&[
+        ("BASE_URL", "http://127.0.0.1:9/v1"),
+        ("IMAGE_MODEL", "test-model"),
+        ("TTS_MODEL", "  "),
+    ])
+    .await;
+    server.initialize().await;
+
+    let names = tool_names(&server.list_tools().await);
+    assert_eq!(names, ["edit_image", "generate_image"]);
 }

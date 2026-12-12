@@ -302,6 +302,7 @@ mod tests {
         let server = MediaServer::new(
             Providers {
                 image: Some(Arc::new(StubImageProvider)),
+                tts: None,
             },
             vec![image_tool_family],
         );
@@ -311,7 +312,13 @@ mod tests {
 
     #[test]
     fn image_tools_are_not_registered_without_a_provider() {
-        let server = MediaServer::new(Providers { image: None }, vec![image_tool_family]);
+        let server = MediaServer::new(
+            Providers {
+                image: None,
+                tts: None,
+            },
+            vec![image_tool_family],
+        );
         assert!(server.get_tool("generate_image").is_none());
         assert!(server.get_tool("edit_image").is_none());
     }

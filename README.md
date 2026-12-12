@@ -1,19 +1,21 @@
 # media-mcp
 
-An MCP server that gives any MCP client image generation and editing tools,
-backed by an OpenAI-compatible image API (e.g. omlx). Images are saved to
-local files and returned as absolute paths.
+An MCP server that gives any MCP client media generation tools — image
+generation/editing and text-to-speech — backed by an OpenAI-compatible API
+(e.g. omlx). Generated files are saved to local storage and returned as
+absolute paths.
 
 ## Tools
 
-When configured, the server exposes two tools:
+When configured, the server exposes up to three tools:
 
 - **`generate_image`** — create one or more images from a text prompt.
 - **`edit_image`** — edit one or more existing images with a text prompt;
   source files are never modified.
+- **`generate_speech`** — synthesize speech audio from text.
 
 The server describes its own parameters, so your MCP client sees the full
-schemas when it lists the tools. Both tools save results to local files and
+schemas when it lists the tools. All tools save results to local files and
 return their absolute paths as JSON.
 
 ## Install
@@ -35,13 +37,15 @@ The server is configured entirely with environment variables:
 | Variable      | Required         | Default                     | Description                                             |
 | ------------- | ---------------- | --------------------------- | ------------------------------------------------------- |
 | `IMAGE_MODEL` | to expose tools  | —                           | Image model to use, e.g. `Qwen-Image-2.1-Turbo`.        |
+| `TTS_MODEL`   | to expose tools  | —                           | Text-to-speech model to use, e.g. `tts-1`.              |
 | `BASE_URL`    | no               | `http://127.0.0.1:8000/v1` | OpenAI-compatible API base URL.                         |
 | `API_KEY`     | no               | —                           | Sent as `Authorization: Bearer` when set.               |
 
-**The tools only appear when `IMAGE_MODEL` is set.** Without it the server
-advertises no tools at all, rather than tools that always fail. The backend
-does not need to be running at startup — it is only contacted when a tool is
-called.
+**The image tools only appear when `IMAGE_MODEL` is set, and `generate_speech`
+only appears when `TTS_MODEL` is set.** Without the matching variable the
+server advertises no tools for that family at all, rather than tools that
+always fail. The backend does not need to be running at startup — it is only
+contacted when a tool is called.
 
 ## Connect a client
 
@@ -54,7 +58,8 @@ The server speaks MCP over stdio. Example client configuration:
       "command": "media-mcp",
       "env": {
         "BASE_URL": "http://127.0.0.1:8000/v1",
-        "IMAGE_MODEL": "Qwen-Image-2.1-Turbo"
+        "IMAGE_MODEL": "Qwen-Image-2.1-Turbo",
+        "TTS_MODEL": "tts-1"
       }
     }
   }
@@ -67,13 +72,13 @@ coding agent ships in [.pi/mcp.json](.pi/mcp.json).
 
 ## Behavior notes
 
-- **No server-side timeout.** Local image generation can take several minutes;
+- **No server-side timeout.** Local media generation can take several minutes;
   give your MCP client a generous request timeout (the Pi config uses 900s).
 - **Cancellation** stops the server waiting on the upstream API, but the
   backend may still finish the request.
 - `~` in `output_path` and source image paths is expanded to `$HOME`.
 - Without `output_path`, files land in the system temp directory with a
-  timestamp-based name and an extension matching the image format.
+  timestamp-based name and an extension matching the media format.
 
 ## Contributing
 

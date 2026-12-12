@@ -84,3 +84,30 @@ pub trait ImageProvider: Send + Sync {
     /// Edit one or more source images according to a text prompt.
     async fn edit(&self, params: EditImageParams) -> Result<Vec<GeneratedImage>, MediaError>;
 }
+
+/// An audio clip produced by a capability.
+#[derive(Debug, Clone)]
+pub struct GeneratedAudio {
+    pub bytes: Vec<u8>,
+    pub mime_type: String,
+}
+
+/// Parameters for text-to-speech synthesis.
+#[derive(Debug, Clone)]
+pub struct SpeechParams {
+    pub text: String,
+    pub voice: Option<String>,
+    pub instructions: Option<String>,
+}
+
+/// An injectable text-to-speech capability (for example an OpenAI-compatible
+/// speech endpoint). Implementations own their configuration, model selection,
+/// and transport details.
+#[async_trait]
+pub trait TtsProvider: Send + Sync {
+    /// Short identifier used in status reports and tool results (e.g. `omlx`).
+    fn name(&self) -> &str;
+
+    /// Synthesize one audio clip from text.
+    async fn speak(&self, params: SpeechParams) -> Result<GeneratedAudio, MediaError>;
+}
