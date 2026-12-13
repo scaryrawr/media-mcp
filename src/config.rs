@@ -4,6 +4,7 @@ pub struct Config {
     pub api_key: Option<String>,
     pub image_model: Option<String>,
     pub tts_model: Option<String>,
+    pub stt_model: Option<String>,
 }
 
 impl Config {
@@ -16,6 +17,9 @@ impl Config {
                 .ok()
                 .filter(|model| !model.trim().is_empty()),
             tts_model: std::env::var("TTS_MODEL")
+                .ok()
+                .filter(|model| !model.trim().is_empty()),
+            stt_model: std::env::var("STT_MODEL")
                 .ok()
                 .filter(|model| !model.trim().is_empty()),
         }

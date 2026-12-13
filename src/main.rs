@@ -9,6 +9,7 @@ mod config;
 mod image_server;
 mod media_server;
 mod providers;
+mod stt_server;
 mod tts_server;
 
 #[tokio::main]
@@ -23,6 +24,13 @@ async fn main() -> Result<()> {
     } else {
         None
     };
+    let stt = if config.stt_model.is_some() {
+        Some(Arc::new(providers::openai_stt::OpenAiSttProvider::new(
+            config.clone(),
+        )) as Arc<dyn capabilities::SttProvider>)
+    } else {
+        None
+    };
     let tts = if config.tts_model.is_some() {
         Some(
             Arc::new(providers::openai_tts::OpenAiTtsProvider::new(config))
@@ -32,8 +40,12 @@ async fn main() -> Result<()> {
         None
     };
     let media_server = MediaServer::new(
-        media_server::Providers { image, tts },
-        vec![image_server::image_tool_family, tts_server::tts_tool_family],
+        media_server::Providers { image, tts, stt },
+        vec![
+            image_server::image_tool_family,
+            tts_server::tts_tool_family,
+            stt_server::stt_tool_family,
+        ],
     );
     let service = media_server.serve(stdio()).await?;
     service.waiting().await?;

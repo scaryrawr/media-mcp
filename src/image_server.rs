@@ -303,6 +303,7 @@ mod tests {
             Providers {
                 image: Some(Arc::new(StubImageProvider)),
                 tts: None,
+                stt: None,
             },
             vec![image_tool_family],
         );
@@ -316,6 +317,7 @@ mod tests {
             Providers {
                 image: None,
                 tts: None,
+                stt: None,
             },
             vec![image_tool_family],
         );

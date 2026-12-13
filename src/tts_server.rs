@@ -283,6 +283,7 @@ mod tests {
             Providers {
                 image: None,
                 tts: Some(provider),
+                stt: None,
             },
             vec![tts_tool_family],
         )
@@ -294,6 +295,7 @@ mod tests {
             Providers {
                 image: None,
                 tts: Some(Arc::new(StubTtsProvider)),
+                stt: None,
             },
             vec![tts_tool_family],
         );
@@ -306,6 +308,7 @@ mod tests {
             Providers {
                 image: None,
                 tts: None,
+                stt: None,
             },
             vec![tts_tool_family],
         );

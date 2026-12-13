@@ -124,3 +124,58 @@ pub trait TtsProvider: Send + Sync {
     /// Synthesize one audio clip from text.
     async fn speak(&self, params: SpeechParams) -> Result<GeneratedAudio, MediaError>;
 }
+
+/// An audio or video source handed to a transcription capability as raw bytes
+/// with the original file name. Backends pick their decoder from the file
+/// name's extension — video containers are routed through ffmpeg so the
+/// audio track is extracted before transcription.
+#[derive(Debug, Clone)]
+pub struct SourceAudio {
+    pub bytes: Vec<u8>,
+    pub file_name: String,
+}
+
+/// One piece of a transcript: a timed span (when the backend reports timing)
+/// or a speaker turn (when it reports speakers), carrying the text spoken in
+/// it. Which fields are filled in is up to the backend and its model.
+#[derive(Debug, Clone)]
+pub struct TranscriptSegment {
+    pub start: Option<f64>,
+    pub end: Option<f64>,
+    pub speaker: Option<String>,
+    pub text: String,
+}
+
+/// The result of transcribing audio: the full text plus whatever structure
+/// the backend could provide — detected language, audio duration, and timed
+/// or speaker-attributed segments.
+#[derive(Debug, Clone)]
+pub struct Transcript {
+    pub text: String,
+    pub language: Option<String>,
+    pub duration: Option<f64>,
+    pub segments: Vec<TranscriptSegment>,
+}
+
+/// Parameters for speech-to-text transcription.
+#[derive(Debug, Clone)]
+pub struct TranscribeParams {
+    pub audio: SourceAudio,
+    /// Language hint for the recording; `None` lets the backend detect it.
+    pub language: Option<String>,
+    /// Optional text to bias recognition toward specific vocabulary,
+    /// spellings, or style; backends without a biasing hook ignore it.
+    pub prompt: Option<String>,
+}
+
+/// An injectable speech-to-text capability (for example an OpenAI-compatible
+/// transcription endpoint). Implementations own their configuration, model
+/// selection, and transport details.
+#[async_trait]
+pub trait SttProvider: Send + Sync {
+    /// Short identifier used in status reports and tool results (e.g. `omlx`).
+    fn name(&self) -> &str;
+
+    /// Transcribe one audio (or video) source into text.
+    async fn transcribe(&self, params: TranscribeParams) -> Result<Transcript, MediaError>;
+}

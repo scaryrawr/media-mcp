@@ -189,17 +189,39 @@ async fn tts_model_configured_registers_the_speech_tool() {
 }
 
 #[tokio::test]
-async fn image_and_tts_models_register_all_tools() {
+async fn stt_model_configured_registers_the_transcription_tool() {
     let mut server = Session::spawn(&[
         ("BASE_URL", "http://127.0.0.1:9/v1"),
-        ("IMAGE_MODEL", "test-model"),
-        ("TTS_MODEL", "test-tts-model"),
+        ("STT_MODEL", "test-stt-model"),
     ])
     .await;
     server.initialize().await;
 
     let names = tool_names(&server.list_tools().await);
-    assert_eq!(names, ["edit_image", "generate_image", "generate_speech"]);
+    assert_eq!(names, ["transcribe_audio"]);
+}
+
+#[tokio::test]
+async fn all_models_configured_registers_every_tool() {
+    let mut server = Session::spawn(&[
+        ("BASE_URL", "http://127.0.0.1:9/v1"),
+        ("IMAGE_MODEL", "test-model"),
+        ("TTS_MODEL", "test-tts-model"),
+        ("STT_MODEL", "test-stt-model"),
+    ])
+    .await;
+    server.initialize().await;
+
+    let names = tool_names(&server.list_tools().await);
+    assert_eq!(
+        names,
+        [
+            "edit_image",
+            "generate_image",
+            "generate_speech",
+            "transcribe_audio"
+        ]
+    );
 }
 
 #[tokio::test]
@@ -208,6 +230,20 @@ async fn blank_tts_model_registers_no_tts_tools() {
         ("BASE_URL", "http://127.0.0.1:9/v1"),
         ("IMAGE_MODEL", "test-model"),
         ("TTS_MODEL", "  "),
+    ])
+    .await;
+    server.initialize().await;
+
+    let names = tool_names(&server.list_tools().await);
+    assert_eq!(names, ["edit_image", "generate_image"]);
+}
+
+#[tokio::test]
+async fn blank_stt_model_registers_no_stt_tools() {
+    let mut server = Session::spawn(&[
+        ("BASE_URL", "http://127.0.0.1:9/v1"),
+        ("IMAGE_MODEL", "test-model"),
+        ("STT_MODEL", "  "),
     ])
     .await;
     server.initialize().await;

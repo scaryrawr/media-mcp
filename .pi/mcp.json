@@ -4,12 +4,13 @@
     "media": {
       "command": "./target/debug/media-mcp",
       "cwd": ".",
-      "description": "Media generation: image generation/editing and text-to-speech via a local OpenAI-compatible API",
+      "description": "Media generation: image generation/editing, text-to-speech, and speech-to-text via a local OpenAI-compatible API",
       "timeout": 900,
       "env": {
         "BASE_URL": "http://localhost:8000/v1",
         "IMAGE_MODEL": "Qwen-Image-2.1-Turbo",
-        "TTS_MODEL": "Breeze-TTS-2-mlx"
+        "TTS_MODEL": "Breeze-TTS-2-mlx",
+        "STT_MODEL": "parakeet-tdt-0.6b-v3"
       }
     }
   }

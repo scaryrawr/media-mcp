@@ -1,17 +1,18 @@
 # AGENTS.md
 
 `media-mcp`: Rust binary crate implementing an MCP stdio server (via `rmcp`)
-that exposes media generation tools — image generation/editing and
-text-to-speech audio — backed by an OpenAI-compatible API (e.g. omlx). Local
-MCP client wiring (debug binary, model, env) lives in `.pi/mcp.json`.
+that exposes media tools — image generation/editing, text-to-speech, and
+speech-to-text — backed by an OpenAI-compatible API (e.g. omlx). Local MCP
+client wiring (debug binary, model, env) lives in `.pi/mcp.json`.
 
 ## Configuration (`src/config.rs`, env vars read once at startup)
 
 - `BASE_URL` (default `http://127.0.0.1:8000/v1`), `API_KEY` (optional Bearer),
-  `IMAGE_MODEL`, `TTS_MODEL`.
+  `IMAGE_MODEL`, `TTS_MODEL`, `STT_MODEL`.
 - Key invariant: with `IMAGE_MODEL` unset or whitespace-only the server
-  registers **no image tools at all**, and likewise **no TTS tools** when
-  `TTS_MODEL` is unset or whitespace-only — instead of tools that always
+  registers **no image tools at all**, likewise **no TTS tools** when
+  `TTS_MODEL` is unset or whitespace-only, and **no STT tools** when
+  `STT_MODEL` is unset or whitespace-only — instead of tools that always
   fail at call time. `tests/e2e.rs` pins this; preserve it.
 
 ## Architecture notes
@@ -19,11 +20,11 @@ MCP client wiring (debug binary, model, env) lives in `.pi/mcp.json`.
 - `src/capabilities.rs` is deliberately MCP-agnostic: providers exchange plain
   bytes and neutral params and report `MediaError`; only `src/media_server.rs`
   maps errors to MCP and assembles the tool surface. Each media family owns
-  its tools in a sibling module (`src/image_server.rs`, `src/tts_server.rs`)
-  and contributes them as a `ToolFamily` fn registered in `main.rs` and passed
-  to `MediaServer::new` (see `image_server::image_tool_family`,
-  `tts_server::tts_tool_family`), so `media_server.rs` never names a media
-  type. Keep backend concerns out of `media_server.rs`, MCP types out of
+  its tools in a sibling module (`src/image_server.rs`, `src/tts_server.rs`,
+  `src/stt_server.rs`) and contributes them as a `ToolFamily` fn registered in
+  `main.rs` and passed to `MediaServer::new` (see `image_server::image_tool_family`,
+  `tts_server::tts_tool_family`, `stt_server::stt_tool_family`), so
+  `media_server.rs` never names a media type. Keep backend concerns out of `media_server.rs`, MCP types out of
   `capabilities.rs`/`providers/`.
 - Tool registration is a manual `ToolRouter` assembled in
   `MediaServer::tool_router()` from the registered `ToolFamily` fns, not the
@@ -34,8 +35,13 @@ MCP client wiring (debug binary, model, env) lives in `.pi/mcp.json`.
   editing posts multipart to `/images/edits` (one `image[]` part per source).
   `src/providers/openai_tts.rs`: synthesis posts JSON to `/audio/speech`, and
   the success body is the raw audio bytes (format from the response
-  `Content-Type`), not JSON. The HTTP client has no timeout on purpose — local
-  generation can take very long and callers bound it; don't add one.
+  `Content-Type`), not JSON. `src/providers/openai_stt.rs`: transcription
+  posts multipart to `/audio/transcriptions`; the JSON response carries the
+  transcript plus optional language/duration/segments, and segment timing is
+  backend- and model-dependent, so segments parse tolerantly (timing and
+  speaker optional, extra keys dropped). The HTTP client has no timeout on
+  purpose — local generation can take very long and callers bound it; don't
+  add one.
 - MCP request cancellation drops the in-flight provider future
   (`run_cancellable` in `media_server.rs`); the upstream backend may still
   finish the work.
@@ -67,6 +73,7 @@ re-run them and hand findings back:
     cleared environment and a raw JSON-RPC handshake, asserting only which
     tools are advertised for a given env. It never calls a media API; follow
     the same pattern for new e2e cases.
-  - In-process tests in `src/image_server.rs` and `src/tts_server.rs` pin the
-    same tool-registration behavior with a stub provider — no process spawn, so
-    they're the fast place to assert new tool-surface rules.
+  - In-process tests in `src/image_server.rs`, `src/tts_server.rs`, and
+    `src/stt_server.rs` pin the same tool-registration behavior with a stub
+    provider — no process spawn, so they're the fast place to assert new
+    tool-surface rules.
