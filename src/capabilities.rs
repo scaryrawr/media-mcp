@@ -92,12 +92,25 @@ pub struct GeneratedAudio {
     pub mime_type: String,
 }
 
+/// A reference audio clip for voice cloning, paired with the transcript of
+/// what is spoken in it. The two are only meaningful together — without the
+/// transcript the backend cannot align the clip to the voice it clones — so
+/// they travel as one unit instead of two independent options.
+#[derive(Debug, Clone)]
+pub struct ReferenceAudio {
+    pub bytes: Vec<u8>,
+    pub transcript: String,
+}
+
 /// Parameters for text-to-speech synthesis.
 #[derive(Debug, Clone)]
 pub struct SpeechParams {
     pub text: String,
     pub voice: Option<String>,
     pub instructions: Option<String>,
+    /// Voice-cloning reference. Providers without cloning support simply
+    /// ignore it.
+    pub reference_audio: Option<ReferenceAudio>,
 }
 
 /// An injectable text-to-speech capability (for example an OpenAI-compatible

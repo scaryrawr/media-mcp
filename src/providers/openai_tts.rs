@@ -6,8 +6,13 @@
 //! signalled by the response's `Content-Type`. Servers that answer a failed
 //! synthesis with a JSON error envelope instead of audio are detected by
 //! content type and surfaced as upstream errors.
+//!
+//! Voice cloning rides along as `ref_audio` (base64-encoded clip) plus
+//! `ref_text` (its transcript) — an oMLX extension to the speech API that
+//! other OpenAI-compatible servers ignore when cloning is unsupported.
 
 use async_trait::async_trait;
+use base64::Engine as _;
 use serde_json::{Value, json};
 
 use crate::capabilities::{GeneratedAudio, MediaError, SpeechParams, TtsProvider};
@@ -58,6 +63,14 @@ impl TtsProvider for OpenAiTtsProvider {
         }
         if let Some(instructions) = params.instructions {
             body["instructions"] = json!(instructions);
+        }
+        // Voice cloning: an oMLX extension. The clip travels base64-encoded
+        // alongside its transcript; servers without cloning support ignore
+        // both fields.
+        if let Some(reference) = params.reference_audio {
+            body["ref_audio"] =
+                json!(base64::engine::general_purpose::STANDARD.encode(&reference.bytes));
+            body["ref_text"] = json!(reference.transcript);
         }
 
         let url = format!(
