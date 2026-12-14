@@ -15,6 +15,10 @@ mod tts_server;
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    // Per-developer settings (.env, gitignored; see .env.example) fill in
+    // variables the server was started without. dotenvy never overwrites a
+    // variable already set in the real environment, so exports always win.
+    let _ = dotenvy::from_filename(".env");
     let config = config::Config::from_env();
     // Without a model the provider can only fail every call, so don't pass
     // one: MediaServer then registers no tools for that family at all.

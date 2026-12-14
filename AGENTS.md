@@ -10,6 +10,13 @@ text-to-speech, and speech-to-text — backed by an OpenAI-compatible API
 
 - `BASE_URL` (default `http://127.0.0.1:8000/v1`), `API_KEY` (optional Bearer),
   `IMAGE_MODEL`, `TTS_MODEL`, `STT_MODEL`, `SVG_MODEL`.
+- Before reading env, `main` loads a gitignored `.env` from the working
+  directory (dotenvy); `.env.example` documents the variables. Precedence,
+  strongest first: real environment variables (shell exports, an MCP
+  client's `env` block) > `.env` > built-in defaults. The committed
+  `.mcp.json` / `.pi/mcp.json` carry **no** `env` values so the baseline
+  doesn't drift per developer, but an `env` block there is fully supported
+  and overrides `.env` for anyone who prefers JSON config over shell env.
 - Key invariant: with `IMAGE_MODEL` unset or whitespace-only the server
   registers **no image tools at all**, likewise **no TTS tools** when
   `TTS_MODEL` is unset or whitespace-only, **no STT tools** when
@@ -79,7 +86,8 @@ re-run them and hand findings back:
 
 - `cargo test` is fully hermetic — no backend or services needed.
   - `tests/e2e.rs` spawns the built binary (`CARGO_BIN_EXE_media-mcp`) with a
-    cleared environment and a raw JSON-RPC handshake, asserting only which
+    cleared environment, an isolated temp working directory (so a stray `.env`
+    in the checkout can't leak config in), and a raw JSON-RPC handshake, asserting only which
     tools are advertised for a given env. It never calls a media API; follow
     the same pattern for new e2e cases.
   - In-process tests in `src/image_server.rs`, `src/tts_server.rs`,

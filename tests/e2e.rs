@@ -4,7 +4,9 @@
 //! no backend); what these pin down is tool registration as a function of the
 //! environment the server is launched with.
 
+use std::path::PathBuf;
 use std::process::Stdio;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -20,16 +22,34 @@ struct Session {
     child: Child,
     stdin: tokio::process::ChildStdin,
     stdout: BufReader<tokio::process::ChildStdout>,
+    /// Empty directory the child runs in, removed when the session ends.
+    cwd: PathBuf,
     next_id: i64,
+}
+
+/// A unique empty directory used as the child's working directory, so the
+/// server can never pick up a stray `.env` from the test checkout and leak
+/// configuration into an otherwise hermetic environment.
+fn isolated_cwd() -> PathBuf {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "media-mcp-e2e-{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&dir).expect("could not create isolated working directory");
+    dir
 }
 
 impl Session {
     /// Spawn the server with a hermetic environment plus the given variables,
     /// so tests never observe whatever the calling shell happens to export.
     async fn spawn(configured: &[(&str, &str)]) -> Self {
+        let cwd = isolated_cwd();
         let mut command = Command::new(env!("CARGO_BIN_EXE_media-mcp"));
         command
             .env_clear()
+            .current_dir(&cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
@@ -43,6 +63,7 @@ impl Session {
             child,
             stdin,
             stdout,
+            cwd,
             next_id: 0,
         }
     }
@@ -133,6 +154,7 @@ impl Session {
 impl Drop for Session {
     fn drop(&mut self) {
         let _ = self.child.start_kill();
+        let _ = std::fs::remove_dir(&self.cwd);
     }
 }
 

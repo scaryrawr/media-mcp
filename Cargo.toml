@@ -7,6 +7,7 @@ edition = "2024"
 anyhow = "1.0.105"
 async-trait = "0.1"
 base64 = "0.23"
+dotenvy = "0.15"
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "tiff", "webp"] }
 kamadak-exif = "0.6"
 rmcp = { version = "3.13.0", features = ["server", "transport-io"] }

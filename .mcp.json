@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "media": {
+      "type": "local",
+      "command": "./target/debug/media-mcp",
+      "cwd": "."
+    }
+  }
+}
