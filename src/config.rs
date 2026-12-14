@@ -5,6 +5,7 @@ pub struct Config {
     pub image_model: Option<String>,
     pub tts_model: Option<String>,
     pub stt_model: Option<String>,
+    pub svg_model: Option<String>,
 }
 
 impl Config {
@@ -20,6 +21,9 @@ impl Config {
                 .ok()
                 .filter(|model| !model.trim().is_empty()),
             stt_model: std::env::var("STT_MODEL")
+                .ok()
+                .filter(|model| !model.trim().is_empty()),
+            svg_model: std::env::var("SVG_MODEL")
                 .ok()
                 .filter(|model| !model.trim().is_empty()),
         }

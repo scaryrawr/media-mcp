@@ -179,3 +179,32 @@ pub trait SttProvider: Send + Sync {
     /// Transcribe one audio (or video) source into text.
     async fn transcribe(&self, params: TranscribeParams) -> Result<Transcript, MediaError>;
 }
+
+/// An SVG produced by a capability: validated markup, ready to save or render.
+#[derive(Debug, Clone)]
+pub struct GeneratedSvg {
+    pub svg: String,
+}
+
+/// Parameters for image-to-SVG conversion.
+#[derive(Debug, Clone)]
+pub struct ImageToSvgParams {
+    /// The image to trace. Providers prepare it for their model's expected
+    /// input shape before inference.
+    pub image: SourceImage,
+    /// Sampling temperature; `None` means greedy (deterministic) output.
+    pub temperature: Option<f64>,
+}
+
+/// An injectable image-to-SVG capability (for example an OpenAI-compatible
+/// chat backend serving a vision-language model trained to redraw images as
+/// SVG, such as Unlimited-SVG). Implementations own their configuration,
+/// model selection, input preparation, and transport details.
+#[async_trait]
+pub trait SvgProvider: Send + Sync {
+    /// Short identifier used in status reports and tool results (e.g. `openai`).
+    fn name(&self) -> &str;
+
+    /// Trace one source image into SVG markup.
+    async fn image_to_svg(&self, params: ImageToSvgParams) -> Result<GeneratedSvg, MediaError>;
+}

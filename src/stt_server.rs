@@ -246,6 +246,7 @@ mod tests {
                 image: None,
                 tts: None,
                 stt: Some(provider),
+                svg: None,
             },
             vec![stt_tool_family],
         )
@@ -258,6 +259,7 @@ mod tests {
                 image: None,
                 tts: None,
                 stt: Some(Arc::new(StubSttProvider)),
+                svg: None,
             },
             vec![stt_tool_family],
         );
@@ -271,6 +273,7 @@ mod tests {
                 image: None,
                 tts: None,
                 stt: None,
+                svg: None,
             },
             vec![stt_tool_family],
         );

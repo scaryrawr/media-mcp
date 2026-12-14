@@ -6,13 +6,13 @@
 //! all families — cancellation, MCP error mapping, and small string/path
 //! helpers. Families never live here: each media type owns its tools in a
 //! sibling module (image tools in [`crate::image_server`], speech tools in
-//! [`crate::tts_server`], transcription tools in [`crate::stt_server`]) and
-//! contributes them as a family function, so adding media support never
-//! grows this file.
+//! [`crate::tts_server`], transcription tools in [`crate::stt_server`], SVG
+//! tools in [`crate::svg_server`]) and contributes them as a family function,
+//! so adding media support never grows this file.
 
 use std::sync::Arc;
 
-use crate::capabilities::{ImageProvider, MediaError, SttProvider, TtsProvider};
+use crate::capabilities::{ImageProvider, MediaError, SttProvider, SvgProvider, TtsProvider};
 use rmcp::{
     ErrorData as McpError,
     handler::server::router::tool::{ToolRoute, ToolRouter},
@@ -28,6 +28,7 @@ pub struct Providers {
     pub image: Option<Arc<dyn ImageProvider>>,
     pub tts: Option<Arc<dyn TtsProvider>>,
     pub stt: Option<Arc<dyn SttProvider>>,
+    pub svg: Option<Arc<dyn SvgProvider>>,
 }
 
 impl std::fmt::Debug for Providers {
@@ -39,14 +40,15 @@ impl std::fmt::Debug for Providers {
             )
             .field("tts", &self.tts.as_ref().map(|provider| provider.name()))
             .field("stt", &self.stt.as_ref().map(|provider| provider.name()))
+            .field("svg", &self.svg.as_ref().map(|provider| provider.name()))
             .finish()
     }
 }
 
-/// Contributes the MCP tool routes for one media family (images, TTS, and
-/// STT today; video, ... tomorrow). A family inspects the [`Providers`] and
-/// returns its routes — or none at all when its provider is not configured,
-/// so an unconfigured family is simply never advertised.
+/// Contributes the MCP tool routes for one media family (images, TTS, STT,
+/// and SVG today; video, ... tomorrow). A family inspects the [`Providers`]
+/// and returns its routes — or none at all when its provider is not
+/// configured, so an unconfigured family is simply never advertised.
 pub type ToolFamily = fn(&Providers) -> Vec<ToolRoute<MediaServer>>;
 
 #[derive(Clone)]

@@ -1,18 +1,20 @@
 # AGENTS.md
 
 `media-mcp`: Rust binary crate implementing an MCP stdio server (via `rmcp`)
-that exposes media tools — image generation/editing, text-to-speech, and
-speech-to-text — backed by an OpenAI-compatible API (e.g. omlx). Local MCP
-client wiring (debug binary, model, env) lives in `.pi/mcp.json`.
+that exposes media tools — image generation/editing, image-to-SVG tracing,
+text-to-speech, and speech-to-text — backed by an OpenAI-compatible API
+(e.g. omlx). Local MCP client wiring (debug binary, model, env) lives in
+`.pi/mcp.json`.
 
 ## Configuration (`src/config.rs`, env vars read once at startup)
 
 - `BASE_URL` (default `http://127.0.0.1:8000/v1`), `API_KEY` (optional Bearer),
-  `IMAGE_MODEL`, `TTS_MODEL`, `STT_MODEL`.
+  `IMAGE_MODEL`, `TTS_MODEL`, `STT_MODEL`, `SVG_MODEL`.
 - Key invariant: with `IMAGE_MODEL` unset or whitespace-only the server
   registers **no image tools at all**, likewise **no TTS tools** when
-  `TTS_MODEL` is unset or whitespace-only, and **no STT tools** when
-  `STT_MODEL` is unset or whitespace-only — instead of tools that always
+  `TTS_MODEL` is unset or whitespace-only, **no STT tools** when
+  `STT_MODEL` is unset or whitespace-only, and **no SVG tools** when
+  `SVG_MODEL` is unset or whitespace-only — instead of tools that always
   fail at call time. `tests/e2e.rs` pins this; preserve it.
 
 ## Architecture notes
@@ -21,9 +23,10 @@ client wiring (debug binary, model, env) lives in `.pi/mcp.json`.
   bytes and neutral params and report `MediaError`; only `src/media_server.rs`
   maps errors to MCP and assembles the tool surface. Each media family owns
   its tools in a sibling module (`src/image_server.rs`, `src/tts_server.rs`,
-  `src/stt_server.rs`) and contributes them as a `ToolFamily` fn registered in
-  `main.rs` and passed to `MediaServer::new` (see `image_server::image_tool_family`,
-  `tts_server::tts_tool_family`, `stt_server::stt_tool_family`), so
+  `src/stt_server.rs`, `src/svg_server.rs`) and contributes them as a
+  `ToolFamily` fn registered in `main.rs` and passed to `MediaServer::new`
+  (see `image_server::image_tool_family`, `tts_server::tts_tool_family`,
+  `stt_server::stt_tool_family`, `svg_server::svg_tool_family`), so
   `media_server.rs` never names a media type. Keep backend concerns out of `media_server.rs`, MCP types out of
   `capabilities.rs`/`providers/`.
 - Tool registration is a manual `ToolRouter` assembled in
@@ -39,9 +42,15 @@ client wiring (debug binary, model, env) lives in `.pi/mcp.json`.
   posts multipart to `/audio/transcriptions`; the JSON response carries the
   transcript plus optional language/duration/segments, and segment timing is
   backend- and model-dependent, so segments parse tolerantly (timing and
-  speaker optional, extra keys dropped). The HTTP client has no timeout on
-  purpose — local generation can take very long and callers bound it; don't
-  add one.
+  speaker optional, extra keys dropped). `src/providers/openai_svg.rs`:
+  tracing posts a chat completion to `/chat/completions` — the source image
+  as a base64 `image_url` part plus the model's fixed inference prompt
+  (`<image> SVG:`) — after preparing the image the way the model's reference
+  pipeline does (EXIF orientation, alpha onto white, long edge to 2048,
+  centered on a gray 2048×2048 canvas); the first complete `<svg>...</svg>`
+  in the completion text is extracted and XML-validated before being
+  returned. The HTTP client has no timeout on purpose — local generation can
+  take very long and callers bound it; don't add one.
 - MCP request cancellation drops the in-flight provider future
   (`run_cancellable` in `media_server.rs`); the upstream backend may still
   finish the work.
@@ -73,7 +82,7 @@ re-run them and hand findings back:
     cleared environment and a raw JSON-RPC handshake, asserting only which
     tools are advertised for a given env. It never calls a media API; follow
     the same pattern for new e2e cases.
-  - In-process tests in `src/image_server.rs`, `src/tts_server.rs`, and
-    `src/stt_server.rs` pin the same tool-registration behavior with a stub
-    provider — no process spawn, so they're the fast place to assert new
-    tool-surface rules.
+  - In-process tests in `src/image_server.rs`, `src/tts_server.rs`,
+    `src/stt_server.rs`, and `src/svg_server.rs` pin the same
+    tool-registration behavior with a stub provider — no process spawn, so
+    they're the fast place to assert new tool-surface rules.

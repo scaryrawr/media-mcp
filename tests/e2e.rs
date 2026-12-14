@@ -202,12 +202,43 @@ async fn stt_model_configured_registers_the_transcription_tool() {
 }
 
 #[tokio::test]
+async fn svg_model_configured_registers_the_svg_tool() {
+    let mut server = Session::spawn(&[
+        ("BASE_URL", "http://127.0.0.1:9/v1"),
+        ("SVG_MODEL", "Unlimited-SVG"),
+    ])
+    .await;
+    server.initialize().await;
+
+    let names = tool_names(&server.list_tools().await);
+    assert_eq!(names, ["image_to_svg"]);
+}
+
+#[tokio::test]
+async fn missing_svg_model_registers_no_svg_tools() {
+    let mut server = Session::spawn(&[("BASE_URL", "http://127.0.0.1:9/v1")]).await;
+    server.initialize().await;
+
+    assert!(server.list_tools().await.is_empty());
+}
+
+#[tokio::test]
+async fn blank_svg_model_registers_no_svg_tools() {
+    let mut server =
+        Session::spawn(&[("BASE_URL", "http://127.0.0.1:9/v1"), ("SVG_MODEL", "  ")]).await;
+    server.initialize().await;
+
+    assert!(server.list_tools().await.is_empty());
+}
+
+#[tokio::test]
 async fn all_models_configured_registers_every_tool() {
     let mut server = Session::spawn(&[
         ("BASE_URL", "http://127.0.0.1:9/v1"),
         ("IMAGE_MODEL", "test-model"),
         ("TTS_MODEL", "test-tts-model"),
         ("STT_MODEL", "test-stt-model"),
+        ("SVG_MODEL", "Unlimited-SVG"),
     ])
     .await;
     server.initialize().await;
@@ -219,6 +250,7 @@ async fn all_models_configured_registers_every_tool() {
             "edit_image",
             "generate_image",
             "generate_speech",
+            "image_to_svg",
             "transcribe_audio"
         ]
     );
