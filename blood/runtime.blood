@@ -1,0 +1,154 @@
+namespace media.runtime
+
+priv struct Active { priv id: str, priv cancelled: bool = false }
+pub struct State {
+    priv lines: Vec<str> = [],
+    priv active: Vec<Active> = [],
+    priv stop: bool = false,
+    priv eof: bool = false,
+    priv failed: bool = false,
+}
+
+pub shareable service Control default Control.Idle { fn cancelled(id: str) -> bool }
+pub layer Control.Idle: Control { fn cancelled(_id: str) -> bool { false } }
+pub layer Control.Live(state: std.sync.Shared<std.sync.Mutex<State>>): Control {
+    fn cancelled(id: str) -> bool {
+        std.sync.Shared.with_mutex(state) { state =>
+            if state.stop || state.failed { return true }
+            for active in state.active { if active.id == id { return active.cancelled } }
+            false
+        }
+    }
+}
+
+pub fn cancelled(context: mcp.RequestContext) -> bool needs { Control, mcp.stdio.Native } {
+    context.is_cancelled() || Control.cancelled(std.json.encode(context.id))
+}
+
+priv fn index(state: State, id: str) -> Option<u64> {
+    for i in 0..state.active.len() { if state.active[i].id == id { return .Some(i) } }
+    .None
+}
+
+priv fn queue(mut state: State, line: str) {
+    let parsed = (try jsonrpc.parse_message(line)).ok()
+    if parsed is .Some(.Request(request)) {
+        let id = std.json.encode(request.id)
+        if index(state, id).is_some() { state.failed = true; return }
+        state.active.push(Active { id })
+    } else if parsed is .Some(.Notification(note)) && note.method == "notifications/cancelled" {
+        if note.params is .Some(params) {
+            if (try std.json.Value.parse(params)).ok() is .Some(value) {
+                if (try mcp.validate_cancellation(value)).is_ok() {
+                    let id = media.json.field(value, "requestId").encode()
+                    if index(state, id) is .Some(i) { state.active[i].cancelled = true }
+                }
+            }
+        }
+    }
+    if state.lines.len() >= 128 || state.active.len() > 128 { state.failed = true; return }
+    state.lines.push(line.clone())
+}
+
+priv fn reader_loop(state: std.sync.Shared<std.sync.Mutex<State>>) needs { std.sys.Stdio, std.sys.Poll, std.sys.Fs }
+    fails { std.sys.IoError, mcp.stdio.FramingError, std.Malformed } {
+    let lines = mcp.stdio.Lines.new(1_048_576)?
+    let poller = std.sys.Poll.open()?
+    defer std.sys.Poll.close(mut poller)?
+    let direct = try {
+        std.sys.Poll.register(mut poller, 0, std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable))?
+        false
+    } catch {
+        std.sys.IoError { kind, path } => {
+            if std.os.linux() && kind == .Denied {
+                if std.sys.Stdio.stdin_stat() is .Some(stat) {
+                    if stat.kind == .File || (stat.mode & 0xF000) == 0x2000 { true } else { fail std.sys.IoError { kind, path } }
+                } else { fail std.sys.IoError { kind, path } }
+            } else { fail std.sys.IoError { kind, path } }
+        },
+    }
+    let input = std.bytes.Bytes.new()
+    let events: Vec<std.sys.PollEvent> = []
+    loop {
+        if (std.sync.Shared.with_mutex(state) { state => state.stop || state.failed }) { break }
+        if !direct && std.sys.Poll.wait(mut poller, mut events, .Some(25_000_000))? == 0 { continue }
+        input.clear()
+        if std.sys.Stdio.read_in_max(mut input, 8192)? == 0 {
+            lines.finish()?
+            std.sync.Shared.with_mutex(state) { state => state.eof = true }
+            break
+        }
+        lines.feed(input) { line =>
+            let line = std.text.from_utf8_slice(line)?
+            std.sync.Shared.with_mutex(state) { state => queue(mut state, line) }
+        }?
+    }
+}
+
+priv fn read(move state: std.sync.Shared<std.sync.Mutex<State>>) needs { std.sys.Stdio, std.sys.Poll, std.sys.Fs } {
+    defer std.sync.Shared.release_mutex(move state)
+    try { reader_loop(state)? } catch {
+        std.sys.IoError { .. } | std.Malformed { .. } | mcp.stdio.FramingError.InvalidLimit |
+        mcp.stdio.FramingError.MessageTooLarge | mcp.stdio.FramingError.UnterminatedMessage => {
+            std.sync.Shared.with_mutex(state) { state => state.failed = true }
+        },
+    }
+}
+
+priv fn stop(state: std.sync.Shared<std.sync.Mutex<State>>, move thread: std.sys.Thread<()>) {
+    std.sync.Shared.with_mutex(state) { state => state.stop = true }
+    std.sys.Thread.join(move thread)
+}
+
+pub fn serve(mut server: mcp.Server<media.App>)
+    needs { std.sys.Stdio, std.sys.Poll, std.sys.Fs, std.sys.Threads, std.sys.Clock, std.sys.Env, http.Client, std.tasks.Tasks, mcp.schema.Native, mcp.stdio.Native }
+    fails { std.sys.IoError, mcp.stdio.Error } {
+    let state = std.sync.Shared.new_mutex(State {})
+    defer std.sync.Shared.release_mutex(move state)
+    let reader = state.share()
+    let spawned = std.sys.Thread.spawn(move reader) { move state => read(move state) }
+    let thread = match move spawned {
+        .Ok(thread) => move thread,
+        .Err(error) => {
+            std.sync.Shared.release_mutex(move error.arg)
+            fail mcp.stdio.Error { message: "could not start media stdio reader" }
+        },
+    }
+    defer stop(state, move thread)
+    let bridge = media.compat.Bridge.new()
+    provide { Control.Live(state) } {
+        loop {
+            let (line, eof, failed) = std.sync.Shared.with_mutex(state) { state =>
+                let line: Option<str> = if state.lines.is_empty() { .None } else { .Some(state.lines.remove(0) ?? "") }
+                (line, state.eof, state.failed)
+            }
+            if failed { fail mcp.stdio.Error { message: "invalid, oversized, duplicate-ID, or truncated stdio input" } }
+            let .Some(line) = line else {
+                if eof { break }
+                std.time.sleep(std.time.millis(5))
+                continue
+            }
+            let parsed = (try jsonrpc.parse_message(line)).ok()
+            let id = if parsed is .Some(.Request(request)) { std.json.encode(request.id) } else { "" }
+            if !Control.cancelled(id) {
+                if bridge.input(line) is .Some(payload) {
+                    let response = server.handle_with(payload) { app, context =>
+                        try { .Ok(app.run(context)?) } catch {
+                            jsonrpc.RpcError { code, message, data } => .Err(jsonrpc.RpcError { code, message, data }),
+                            std.sys.IoError { path, .. } => .Err(jsonrpc.RpcError.internal_error("media I/O failed: $path")),
+                        }
+                    }
+                    if response is .Some(response) && !Control.cancelled(id) {
+                        let text = bridge.output(std.text.from_utf8_slice(response) ?? "")
+                        std.sys.Stdio.write_out_no_sigpipe("$text\n")?
+                    }
+                }
+            }
+            if !id.is_empty() {
+                std.sync.Shared.with_mutex(state) { state =>
+                    if index(state, id) is .Some(i) { let _ = state.active.remove(i) ?? Active { id: "" } }
+                }
+            }
+        }
+    }
+}

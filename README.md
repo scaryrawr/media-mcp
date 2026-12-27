@@ -1,6 +1,7 @@
 # media-mcp
 
-An MCP server that gives any MCP client media tools — image
+An MCP server written in [Blood](https://github.com/anomalyco/blood), using
+[blood-mcp-sdk](https://github.com/scaryrawr/blood-mcp-sdk), that gives MCP clients media tools — image
 generation/editing, image-to-SVG tracing, text-to-speech, and speech-to-text
 — backed by an OpenAI-compatible API (e.g. omlx). Generated media files are
 saved to local storage and returned as absolute paths; transcripts are
@@ -28,19 +29,33 @@ returns the transcript itself as JSON.
 
 ## Install
 
-Requires a Rust toolchain (1.88+); installation compiles from source:
+Requires **Blood 0.0.24** and Clang 16+. Supported hosts
+are macOS arm64 (macOS 15+) and Linux x86-64/arm64. Install Blood from its
+[verified release archives](https://github.com/anomalyco/blood/releases/tag/v0.0.24)
+or its official installer, then build from a clone:
 
 ```sh
-cargo install --git https://github.com/scaryrawr/media-mcp
+git clone https://github.com/scaryrawr/media-mcp
+cd media-mcp
+blood pkg fetch
+blood build -o build/media-mcp
 ```
 
-The `media-mcp` binary lands in `~/.cargo/bin` — make sure that's on your
-`PATH`. To work from a local clone instead, use `cargo build --release` and
-run `target/release/media-mcp`.
+Run `build/media-mcp`, or copy it to a directory on your `PATH` under the
+name `media-mcp`. It is a native Blood executable; it does not invoke Rust
+or require the Blood compiler at runtime. HTTP/HTTPS, redirects, image
+processing, and protocol handling all run in Blood using its built-in packages.
+There is no runtime dependency on curl or any other HTTP command-line tool.
+The SDK commit and package contents are pinned in `package.lock`.
+
+The original Rust implementation remains under `src/` as a migration
+reference. `cargo build` still builds that version, not the Blood port.
 
 ## Configure
 
-The server is configured entirely with environment variables:
+The server loads an optional `.env` in its working directory. Real environment
+variables (including an MCP client's `env` block) override `.env`; built-in
+defaults have the lowest precedence. See [.env.example](.env.example).
 
 | Variable      | Required         | Default                     | Description                                             |
 | ------------- | ---------------- | --------------------------- | ------------------------------------------------------- |
@@ -60,7 +75,11 @@ to be running at startup — it is only contacted when a tool is called.
 
 ## Connect a client
 
-The server speaks MCP over stdio. Example client configuration:
+The server speaks MCP over stdio. Existing initialization-based clients
+(2024-11-05, 2025-03-26, 2025-06-18) are supported through a narrow handshake
+bridge. New clients can use the SDK's stateless 2026-07-28 protocol with
+per-request metadata and `server/discover`. Tool schemas and dispatch use the
+SDK in both modes. Example client configuration:
 
 ```json
 {
@@ -92,8 +111,41 @@ coding agent ships in [.pi/mcp.json](.pi/mcp.json).
 - `~` in `output_path` and source paths is expanded to `$HOME`.
 - Without `output_path`, files land in the system temp directory with a
   timestamp-based name and an extension matching the media format.
+- Incoming lines are bounded to 1 MiB and the reader queues at most 128
+  requests. CRLF and fragmented UTF-8 are supported; truncated lines at EOF
+  are rejected. Input reading continues during media calls so cancellation
+  cancels the HTTP task and closes its socket without saving a cancelled result.
+- HTTP uses Blood's native reactor with no connect/header/body/total request
+  deadline. Responses are bounded to 256 MiB. Redirects strip credentials
+  across origins and reject HTTPS-to-HTTP downgrades; HTTPS validates peer
+  certificates against the system trust roots. Local/private HTTP backends
+  are allowed to preserve support for oMLX and other local servers.
+- SVG inputs are decoded in Blood, EXIF-oriented, flattened onto white,
+  bicubic-resized, and centered on a gray 2048×2048 canvas. DTD declarations
+  are rejected; generated SVG must have balanced, lexically valid XML tags
+  and valid entity/character references. The native decoder supports PNG,
+  JPEG, WebP, GIF, BMP, QOI, and PPM (up to 32 million source pixels). Unlike
+  the Rust reference, it does not decode TIFF; convert TIFF inputs first.
+- Blood, its TLS implementation, and the SDK are pre-alpha and not
+  security-audited. Only configured
+  local clients should access this server; its tools can read and write local
+  files and send their contents to your configured backend.
 
 ## Contributing
 
 See [AGENTS.md](AGENTS.md) for development commands, architecture notes, and
 test conventions.
+
+```sh
+blood test
+blood check
+blood lint
+blood build -o build/media-mcp
+# The original black-box tests, with their requests/assertions unchanged:
+MEDIA_MCP_TEST_BIN="$PWD/build/media-mcp" cargo test --test e2e
+# Mock HTTP backend: all five tools, both protocols, failures and cancellation:
+python3 tests/blood_interop.py --server build/media-mcp
+```
+
+`MEDIA_MCP_TEST_BIN` selects an absolute executable path for the Rust e2e
+harness. Without it, those tests still run against the Cargo-built Rust binary.

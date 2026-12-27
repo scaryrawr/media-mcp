@@ -1,0 +1,40 @@
+namespace media.transport
+
+test "native HTTP requests preserve bytes without deadlines and authenticate only POST" {
+    let config = media.Config { api_key: .Some("token") }
+    let bytes: Vec<u8> = [0, 255, 13, 10]
+    let request = prepare(config, "http://localhost/v1/audio/speech", .Some(bytes.view_of()), "audio/pcm")?
+    assert(request.method == .Post)
+    assert(request.timeout == (http.ClientTimeout { connect_ms: 0, headers_ms: 0, total_ms: 0, idle_ms: 0 }))
+    assert(request.max_response_bytes == 268_435_456)
+    assert(request.headers.get("Authorization") == .Some("Bearer token"))
+    assert(request.headers.get("Content-Type") == .Some("audio/pcm"))
+    assert(request.body == http.ClientBody.Bytes(bytes.clone()))
+    let download = prepare(config, "https://images.example/image.png", .None, "")?
+    assert(download.method == .Get)
+    assert(download.headers.get("Authorization").is_none())
+    assert(download.body == .Empty)
+    let bad = media.Config { api_key: .Some("token\r\nInjected: value") }
+    assert((try prepare(bad, "http://localhost/v1/audio/speech", .Some(bytes.view_of()), "audio/pcm")).is_err())
+}
+
+test "native HTTP responses keep binary data and close their body handles" {
+    let headers = http.ClientHeaders.new()
+    headers.set("Content-Type", "Audio/X-Wav; rate=24000")?
+    let bytes: Vec<u8> = [0, 255, 128, 10]
+    let stub = http.ClientStubConfig.empty().with_default_reply(.Ok { status: 200, headers, body: bytes.clone() })
+    provide { http.Client.Stub(move stub) } {
+        let response = exchange(http.ClientRequest.get("https://example.test/audio"))?
+        assert(response.mime == "audio/x-wav")
+        assert(response.bytes == bytes)
+        assert(http.ClientStubCtrl.open_body_count() == 0)
+    }
+}
+
+test "native HTTP failures propagate and close their body handles" {
+    let stub = http.ClientStubConfig.empty().with_default_reply(.Ok { status: 500, body: std.bytes.of_str("failed") })
+    provide { http.Client.Stub(move stub) } {
+        assert((try exchange(http.ClientRequest.get("https://example.test/fail"))).is_err())
+        assert(http.ClientStubCtrl.open_body_count() == 0)
+    }
+}

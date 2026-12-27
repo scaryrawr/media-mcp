@@ -1,0 +1,33 @@
+namespace media
+
+pub struct Config {
+    pub base_url: str = "http://127.0.0.1:8000/v1",
+    pub api_key: Option<str> = .None,
+    pub image_model: Option<str> = .None,
+    pub tts_model: Option<str> = .None,
+    pub stt_model: Option<str> = .None,
+    pub svg_model: Option<str> = .None,
+}
+
+pub fn non_empty(value: Option<str>) -> Option<str> {
+    if value is .Some(text) {
+        let text = text.trim()
+        if !text.is_empty() { return .Some(text) }
+    }
+    .None
+}
+
+pub fn Config.load() -> Config needs { std.sys.Fs, std.sys.Env } fails { config.Error } {
+    let snapshot = config.Loader.new()
+        .with_dotenv_file(".env", true)
+        .with_env_keys(["BASE_URL", "API_KEY", "IMAGE_MODEL", "TTS_MODEL", "STT_MODEL", "SVG_MODEL"])
+        .finish()?
+    Config {
+        base_url: snapshot.get<str>("BASE_URL")? ?? "http://127.0.0.1:8000/v1",
+        api_key: non_empty(snapshot.get<str>("API_KEY")?),
+        image_model: non_empty(snapshot.get<str>("IMAGE_MODEL")?),
+        tts_model: non_empty(snapshot.get<str>("TTS_MODEL")?),
+        stt_model: non_empty(snapshot.get<str>("STT_MODEL")?),
+        svg_model: non_empty(snapshot.get<str>("SVG_MODEL")?),
+    }
+}

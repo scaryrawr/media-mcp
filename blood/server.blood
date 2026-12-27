@@ -1,0 +1,40 @@
+namespace media
+
+pub struct App { pub config: Config }
+
+pub fn App.tools(app: App) -> Vec<mcp.Tool> {
+    let tools: Vec<mcp.Tool> = []
+    if app.config.image_model.is_some() { for tool in media.images.tools() { tools.push(tool.clone()) } }
+    if app.config.tts_model.is_some() { for tool in media.tts.tools() { tools.push(tool.clone()) } }
+    if app.config.stt_model.is_some() { for tool in media.stt.tools() { tools.push(tool.clone()) } }
+    if app.config.svg_model.is_some() { for tool in media.svg.tools() { tools.push(tool.clone()) } }
+    tools.sort_by { a, b => std.text.cmp(a.name, b.name) }
+    tools
+}
+
+impl mcp.Handler for App {
+    fn list_tools(app: Self) -> Vec<mcp.Tool> { app.tools() }
+    fn call_tool(mut _app: Self, _name: str, _args: std.json.Value) -> mcp.CallToolResult fails { jsonrpc.RpcError } {
+        fail jsonrpc.RpcError.internal_error("media tools require the effectful stdio runner")
+    }
+    fn list_resources(_app: Self) -> Vec<mcp.Resource> { [] }
+    fn read_resource(mut _app: Self, _uri: str) -> mcp.ReadResourceResult fails { jsonrpc.RpcError } { fail jsonrpc.RpcError.invalid_params("Unknown resource") }
+    fn list_prompts(_app: Self) -> Vec<mcp.Prompt> { [] }
+    fn get_prompt(mut _app: Self, _name: str, _args: std.json.Value) -> mcp.GetPromptResult fails { jsonrpc.RpcError } { fail jsonrpc.RpcError.invalid_params("Unknown prompt") }
+}
+
+pub fn App.run(app: App, context: mcp.RequestContext) -> mcp.OperationResult
+    needs { http.Client, std.tasks.Tasks, std.sys.Fs, std.sys.Env, std.sys.Clock, mcp.stdio.Native, media.runtime.Control }
+    fails { std.sys.IoError, jsonrpc.RpcError } {
+    let params = mcp.decode_context<mcp.CallToolParams>(context)?
+    let args = params.arguments.clone().unwrap_or(mcp.empty_object())
+    let text = match params.name {
+        "generate_image" => media.images.generate(app.config, args, context)?,
+        "edit_image" => media.images.edit(app.config, args, context)?,
+        "generate_speech" => media.tts.run(app.config, args, context)?,
+        "transcribe_audio" => media.stt.run(app.config, args, context)?,
+        "image_to_svg" => media.svg.run(app.config, args, context)?,
+        _ => fail jsonrpc.RpcError.invalid_params("Unknown tool"),
+    }
+    .Tool(mcp.CallToolResult.text(text))
+}

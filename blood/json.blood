@@ -1,0 +1,38 @@
+namespace media.json
+
+pub fn object(fields: Vec<(str, std.json.Value)>) -> std.json.Value {
+    let builder = std.json.object()
+    for (name, value) in fields { builder.push(name, value) }
+    builder.finish()
+}
+
+pub fn list(values: Vec<std.json.Value>) -> std.json.Value { .List(values.items.clone()) }
+
+pub fn string(value: Option<str>) -> std.json.Value {
+    if value is .Some(text) { .Str(text.clone()) } else { .Null }
+}
+
+pub fn number(value: Option<f64>) -> std.json.Value {
+    if value is .Some(number) { std.json.Value.parse(std.json.encode(number)) ?? .Null } else { .Null }
+}
+
+pub fn field(value: std.json.Value, name: str) -> std.json.Value {
+    value.get(name) ?? .Null
+}
+
+pub fn text(value: std.json.Value, name: str) -> Option<str> { field(value, name).as_str() }
+
+pub fn numeric(object: std.json.Value, name: str) -> std.json.Value {
+    let value = field(object, name)
+    if value is .Number(_) { value } else { .Null }
+}
+
+pub fn decode<T: std.Json>(value: std.json.Value) -> T fails { jsonrpc.RpcError } {
+    std.json.decode<T>(value.encode()) catch {
+        std.json.Bad { .. } => fail jsonrpc.RpcError.invalid_params("invalid tool arguments"),
+    }
+}
+
+pub fn tool(name: str, description: str, schema: str) -> mcp.Tool {
+    mcp.Tool { name: name.clone(), description: description.clone(), input_schema: std.json.Value.parse(schema) ?? mcp.object_schema() }
+}

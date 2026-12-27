@@ -1,0 +1,36 @@
+namespace media.compat
+
+test "legacy handshake and ping bridge only their own replies" {
+    let bridge = Bridge.new()
+    let hello = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"test","version":"1"},"capabilities":{}}}"#
+    let translated = std.json.Value.parse(bridge.input(hello) ?? "")?
+    assert(media.json.text(translated, "method") == .Some("server/discover"))
+    let output = std.json.Value.parse(bridge.output(r#"{"jsonrpc":"2.0","id":1,"result":{"capabilities":{}}}"#))?
+    assert(media.json.text(media.json.field(output, "result"), "protocolVersion") == .Some("2025-06-18"))
+    assert(bridge.input(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#).is_none())
+    let ping = bridge.input(r#"{"jsonrpc":"2.0","id":2,"method":"ping","params":{}}"#)
+    assert(ping.is_some())
+    let output = std.json.Value.parse(bridge.output(r#"{"jsonrpc":"2.0","id":2,"result":{}}"#))?
+    assert(media.json.field(output, "result") == mcp.empty_object())
+}
+
+test "legacy bridge preserves progress metadata and explicit modern versions" {
+    let bridge = Bridge.new()
+    let _ = bridge.input(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"test","version":"1"},"capabilities":{}}}"#)
+    let translated = std.json.Value.parse(bridge.input(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"_meta":{"progressToken":"progress"}}}"#) ?? "")?
+    let meta = media.json.field(media.json.field(translated, "params"), "_meta")
+    assert(media.json.text(meta, "progressToken") == .Some("progress"))
+    assert(media.json.text(meta, "io.modelcontextprotocol/protocolVersion") == .Some("2026-07-28"))
+    let modern = r#"{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"unsupported"}}}"#
+    assert(bridge.input(modern) == .Some(modern))
+    let invalid = r#"{"jsonrpc":"2.0","id":4,"method":"tools/list","params":{"_meta":42}}"#
+    assert(bridge.input(invalid) == .Some(invalid))
+}
+
+test "invalid handshake does not enable legacy mode" {
+    let bridge = Bridge.new()
+    let invalid = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":42,"capabilities":{}}}"#
+    assert(bridge.input(invalid) == .Some(invalid))
+    let request = r#"{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}"#
+    assert(bridge.input(request) == .Some(request))
+}

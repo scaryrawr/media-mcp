@@ -1,0 +1,96 @@
+namespace media.images
+
+@derive(std.Json)
+pub struct Generate {
+    pub prompt: str,
+    pub size: Option<str> = .None,
+    pub n: Option<u64> = .None,
+    pub output_path: Option<str> = .None,
+}
+
+@derive(std.Json)
+pub struct Edit {
+    pub prompt: str,
+    pub images: Vec<str>,
+    pub size: Option<str> = .None,
+    pub n: Option<u64> = .None,
+    pub output_path: Option<str> = .None,
+}
+
+pub fn tools() -> Vec<mcp.Tool> {
+    [media.json.tool("generate_image", "Generate images from a text prompt. Saves local files and returns their absolute paths; use edit_image to modify existing images.",
+        r#"{"type":"object","properties":{"prompt":{"type":"string","description":"Subject, setting, style and mood."},"size":{"type":["string","null"],"description":"WIDTHxHEIGHT; defaults to 1024x1024."},"n":{"type":["integer","null"],"minimum":1,"maximum":4,"description":"Number of images, defaults to 1."},"output_path":{"type":["string","null"],"description":"Local output path; defaults to temporary storage. Multiple outputs get _1, _2 suffixes."}},"required":["prompt"]}"#),
+     media.json.tool("edit_image", "Edit one or more local images with a text prompt. Sources are never modified. Returns absolute paths to the edited images.",
+        r#"{"type":"object","properties":{"prompt":{"type":"string","description":"Editing instructions; explicitly preserve important details."},"images":{"type":"array","minItems":1,"items":{"type":"string"},"description":"Local source image paths."},"size":{"type":["string","null"],"description":"WIDTHxHEIGHT; omit to keep source dimensions."},"n":{"type":["integer","null"],"minimum":1,"maximum":4},"output_path":{"type":["string","null"]}},"required":["prompt","images"]}"#)]
+}
+
+pub fn count(requested: Option<u64>) -> u64 fails { jsonrpc.RpcError } {
+    let n = requested ?? 1
+    if n < 1 || n > 4 { fail jsonrpc.RpcError.invalid_params("n must be between 1 and 4") }
+    n
+}
+
+pub fn collect(config: media.Config, response: media.transport.Response, size: Option<str>, output: Option<str>, context: mcp.RequestContext) -> str
+    needs { http.Client, std.tasks.Tasks, std.sys.Fs, std.sys.Env, std.sys.Clock, mcp.stdio.Native, media.runtime.Control }
+    fails { std.sys.IoError, jsonrpc.RpcError } {
+    let payload = media.transport.json(response)?
+    let data = media.json.field(payload, "data")
+    let .List(items) = data else { fail jsonrpc.RpcError.internal_error("image API response has no data") }
+    if items.len() == 0 { fail jsonrpc.RpcError.internal_error("image API returned no images") }
+    let images: Vec<media.transport.Response> = []
+    for item in items.view_of() {
+        if media.non_empty(media.json.text(item, "b64_json")) is .Some(encoded) {
+            let bytes = std.enc.base64_decode_vec(encoded, .Standard) catch {
+                std.Malformed { .. } => fail jsonrpc.RpcError.internal_error("image API returned invalid base64"),
+            }
+            images.push(media.transport.Response { bytes, mime: "image/png" })
+        } else if media.non_empty(media.json.text(item, "url")) is .Some(url) {
+            let downloaded = media.transport.request(config, url, .None, "", context)?
+            if !downloaded.mime.starts_with("image/") { downloaded.mime = "image/png" }
+            images.push(downloaded)
+        } else { fail jsonrpc.RpcError.internal_error("image data contains neither b64_json nor url") }
+    }
+    let base = media.files.output(output, images[0].mime)?
+    let paths: Vec<std.json.Value> = []
+    for i in 0..images.len() {
+        if media.runtime.cancelled(context) { fail jsonrpc.RpcError.internal_error("image request cancelled") }
+        let path = media.files.indexed(base, i, images.len())
+        media.files.save(path, images[i].bytes)?
+        paths.push(.Str(path))
+    }
+    media.json.object([("provider", .Str("openai")), ("size", media.json.string(size)), ("images", media.json.list(paths))]).encode()
+}
+
+pub fn generate(config: media.Config, args: std.json.Value, context: mcp.RequestContext) -> str
+    needs { http.Client, std.tasks.Tasks, std.sys.Fs, std.sys.Env, std.sys.Clock, mcp.stdio.Native, media.runtime.Control }
+    fails { std.sys.IoError, jsonrpc.RpcError } {
+    let request = media.json.decode<Generate>(args)?
+    let n = count(request.n)?
+    let size = media.non_empty(request.size) ?? "1024x1024"
+    let model = config.image_model.clone() ?? ""
+    let body = media.json.object([("model", .Str(model)), ("prompt", .Str(request.prompt)), ("size", .Str(size.clone())),
+        ("n", std.json.Value.parse("$n") ?? .Null), ("response_format", .Str("b64_json"))])
+    collect(config, media.transport.post(config, "images/generations", body, context)?, .Some(size), request.output_path, context)?
+}
+
+pub fn edit(config: media.Config, args: std.json.Value, context: mcp.RequestContext) -> str
+    needs { http.Client, std.tasks.Tasks, std.sys.Fs, std.sys.Env, std.sys.Clock, mcp.stdio.Native, media.runtime.Control }
+    fails { std.sys.IoError, jsonrpc.RpcError } {
+    let request = media.json.decode<Edit>(args)?
+    if request.images.is_empty() { fail jsonrpc.RpcError.invalid_params("at least one source image is required") }
+    let n = count(request.n)?
+    let size = media.non_empty(request.size)
+    let form = media.transport.Multipart.new()
+    form.field("model", config.image_model.clone() ?? "")
+    form.field("prompt", request.prompt)
+    form.field("n", "$n")
+    form.field("response_format", "b64_json")
+    if size is .Some(size) { form.field("size", size) }
+    for i in 0..request.images.len() {
+        let path = request.images[i]
+        let bytes = media.files.read(path)?
+        let mime = media.files.image_mime(path)
+        form.file("image[]", "image_$i.${media.files.extension(mime)}", mime, bytes)
+    }
+    collect(config, form.send(config, "images/edits", context)?, size, request.output_path, context)?
+}

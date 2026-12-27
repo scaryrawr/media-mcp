@@ -1,0 +1,24 @@
+namespace media.runtime
+
+test "only validated cancellation marks an active request" {
+    let state = State {}
+    queue(mut state, r#"{"jsonrpc":"2.0","id":"job","method":"tools/list","params":{}}"#)
+    queue(mut state, r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":"job","reason":42}}"#)
+    assert(!state.active[0].cancelled)
+    queue(mut state, r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":"other"}}"#)
+    assert(!state.active[0].cancelled)
+    queue(mut state, r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":"job","reason":"stop"}}"#)
+    assert(state.active[0].cancelled)
+}
+
+test "duplicate live request IDs and queue overflow fail closed" {
+    let state = State {}
+    let line = r#"{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}"#
+    queue(mut state, line)
+    queue(mut state, line)
+    assert(state.failed)
+    let state = State {}
+    for i in 0..129 { queue(mut state, "{\"jsonrpc\":\"2.0\",\"id\":$i,\"method\":\"tools/list\",\"params\":{}}") }
+    assert(state.failed)
+    assert(state.lines.len() == 128)
+}

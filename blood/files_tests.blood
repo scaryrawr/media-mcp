@@ -1,0 +1,9 @@
+namespace media.files
+
+test "indexed output paths preserve directories and extensions" {
+    assert(indexed("/a.b/out.png", 0, 1) == "/a.b/out.png")
+    assert(indexed("/a.b/out.png", 1, 2) == "/a.b/out_2.png")
+    assert(indexed("/a/out", 0, 2) == "/a/out_1.png")
+    assert(extension("audio/x-wav") == "wav")
+    assert(image_mime("FILE.JPEG") == "image/jpeg")
+}

@@ -1,0 +1,7 @@
+namespace media
+
+test "blank models are disabled" {
+    assert(non_empty(.Some(" \t\n")).is_none())
+    assert(non_empty(.None).is_none())
+    assert(non_empty(.Some(" model ")) == .Some("model"))
+}

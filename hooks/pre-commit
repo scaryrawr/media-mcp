@@ -9,3 +9,6 @@ if ! cargo fmt --check; then
 fi
 
 cargo clippy --all-targets -- -D warnings
+
+blood check
+blood lint

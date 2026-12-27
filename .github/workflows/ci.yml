@@ -15,7 +15,7 @@ env:
 
 jobs:
   check:
-    name: fmt, clippy, test
+    name: Blood port and Rust reference
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -32,3 +32,44 @@ jobs:
 
       - name: Tests
         run: cargo test
+
+      - name: Install verified Blood 0.0.24
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/blood"
+          mkdir -p "$root"
+          cd "$root"
+          archive=blood-0.0.24-linux-x86_64.tar.gz
+          url=https://github.com/anomalyco/blood/releases/download/v0.0.24
+          python3 - "$url" "$archive" <<'PY'
+          import sys
+          from urllib.request import urlretrieve
+          base, archive = sys.argv[1:]
+          for name in (archive, "SHA256SUMS.txt"):
+              urlretrieve(f"{base}/{name}", name)
+          PY
+          grep "  $archive$" SHA256SUMS.txt > archive.sha256
+          sha256sum -c archive.sha256
+          tar -xzf "$archive"
+          echo "$root" >> "$GITHUB_PATH"
+
+      - name: Fetch locked Blood dependencies
+        run: blood pkg fetch
+
+      - name: Blood unit tests
+        run: blood test
+
+      - name: Blood check and lint
+        run: |
+          blood check
+          blood lint
+
+      - name: Build native Blood server
+        run: blood build -o build/media-mcp
+
+      - name: Original Rust executable contracts against Blood
+        run: MEDIA_MCP_TEST_BIN="$PWD/build/media-mcp" cargo test --test e2e
+
+      - name: Blood mock-backend interoperability
+        run: python3 tests/blood_interop.py --server build/media-mcp

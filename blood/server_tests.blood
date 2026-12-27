@@ -1,0 +1,22 @@
+namespace media
+
+test "tool families are conditional and deterministic" {
+    let app = App { config: Config {} }
+    assert(app.tools().is_empty())
+    app.config.image_model = .Some("image")
+    assert(app.tools().len() == 2)
+    app.config.tts_model = .Some("tts")
+    app.config.stt_model = .Some("stt")
+    app.config.svg_model = .Some("svg")
+    let tools = app.tools()
+    assert(tools.len() == 5)
+    assert(tools[0].name == "edit_image")
+    assert(tools[4].name == "transcribe_audio")
+}
+
+test "all advertised schemas validate" {
+    provide { mcp.schema.Native.Pure } {
+        let app = App { config: Config { image_model: .Some("image"), tts_model: .Some("tts"), stt_model: .Some("stt"), svg_model: .Some("svg") } }
+        for tool in app.tools() { mcp.schema.check(tool.input_schema)? }
+    }
+}

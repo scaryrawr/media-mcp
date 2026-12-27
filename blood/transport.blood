@@ -1,0 +1,100 @@
+namespace media.transport
+
+pub struct Response { pub bytes: Vec<u8>, pub mime: str }
+
+// Native Blood HTTP handles binary bodies, redirects and certificate-checked
+// HTTPS. Racing the exchange against MCP cancellation cancels the HTTP task's
+// scope, which wakes the reactor and closes the in-flight socket.
+pub fn request(config: media.Config, url: str, body: Option<view [u8]>, content_type: str, context: mcp.RequestContext) -> Response
+    needs { http.Client, std.tasks.Tasks, mcp.stdio.Native, media.runtime.Control }
+    fails { jsonrpc.RpcError } {
+    if media.runtime.cancelled(context) { fail jsonrpc.RpcError.internal_error("media request cancelled") }
+    let request = prepare(config, url, body, content_type)?
+    race { exchange(request)?, wait_cancel(context)? }
+}
+
+pub fn prepare(config: media.Config, url: str, body: Option<view [u8]>, content_type: str) -> http.ClientRequest fails { jsonrpc.RpcError } {
+    let request = if body.is_some() { http.ClientRequest.post(url) } else { http.ClientRequest.get(url) }
+    request.timeout = http.ClientTimeout { connect_ms: 0, headers_ms: 0, total_ms: 0, idle_ms: 0 }
+    request.max_response_bytes = 268_435_456
+    if body is .Some(bytes) {
+        request.body = .Bytes(std.slice.to_vec(bytes))
+        request.headers.set("Content-Type", content_type) catch {
+            _ => fail jsonrpc.RpcError.internal_error("invalid media Content-Type header"),
+        }
+        if config.api_key is .Some(key) {
+            request.headers.set("Authorization", "Bearer $key") catch {
+                _ => fail jsonrpc.RpcError.internal_error("API_KEY contains invalid header characters"),
+            }
+        }
+    }
+    request
+}
+
+priv fn exchange(request: http.ClientRequest) -> Response needs { http.Client } fails { jsonrpc.RpcError } {
+    let response = http.Client.execute(request) catch {
+        _ => fail jsonrpc.RpcError.internal_error("HTTP transport failed"),
+    }
+    if !response.is_ok() { fail jsonrpc.RpcError.internal_error("media API failed (HTTP ${response.status})") }
+    let mime = (response.header("Content-Type") ?? "").split(";")[0].trim().lower()
+    Response { bytes: response.body.clone(), mime }
+}
+
+priv fn wait_cancel(context: mcp.RequestContext) -> Response needs { std.tasks.Tasks, mcp.stdio.Native, media.runtime.Control } fails { jsonrpc.RpcError } {
+    loop {
+        if media.runtime.cancelled(context) { fail jsonrpc.RpcError.internal_error("media request cancelled") }
+        std.tasks.sleep(std.time.millis(20)) catch {
+            std.tasks.Cancelled {} => fail jsonrpc.RpcError.internal_error("media request cancelled"),
+        }
+    }
+}
+
+pub fn endpoint(config: media.Config, path: str) -> str {
+    let base = config.base_url.clone()
+    while base.ends_with("/") { base = base[..base.len() - 1].clone() }
+    "$base/$path"
+}
+
+pub fn post(config: media.Config, path: str, value: std.json.Value, context: mcp.RequestContext) -> Response
+    needs { http.Client, std.tasks.Tasks, mcp.stdio.Native, media.runtime.Control }
+    fails { jsonrpc.RpcError } {
+    let bytes = std.bytes.of_str(value.encode())
+    request(config, endpoint(config, path), .Some(bytes.view_of()), "application/json", context)?
+}
+
+pub fn json(response: Response) -> std.json.Value fails { jsonrpc.RpcError } {
+    let text = std.text.from_utf8_slice(response.bytes) catch {
+        std.Malformed { .. } => fail jsonrpc.RpcError.internal_error("media API returned invalid UTF-8"),
+    }
+    let value = std.json.Value.parse(text) catch {
+        std.json.Bad { .. } => fail jsonrpc.RpcError.internal_error("media API returned invalid JSON"),
+    }
+    if value.get_view("error") is .Some(error) {
+        if error != std.json.Value.Null { fail jsonrpc.RpcError.internal_error("media API returned an error") }
+    }
+    value
+}
+
+pub struct Multipart { pub boundary: str, priv bytes: std.bytes.Bytes }
+
+pub fn Multipart.new() -> Multipart {
+    Multipart { boundary: "media-mcp-${std.perf.now_ns()}", bytes: std.bytes.Bytes.new() }
+}
+
+pub fn Multipart.field(mut form: Multipart, name: str, value: str) {
+    form.bytes.push_str("--${form.boundary}\r\nContent-Disposition: form-data; name=\"$name\"\r\n\r\n$value\r\n")
+}
+
+pub fn Multipart.file(mut form: Multipart, name: str, filename: str, mime: str, bytes: [u8]) {
+    let safe_name = filename.replace("\"", "_").replace("\r", "_").replace("\n", "_").replace("\\", "_")
+    form.bytes.push_str("--${form.boundary}\r\nContent-Disposition: form-data; name=\"$name\"; filename=\"$safe_name\"\r\nContent-Type: $mime\r\n\r\n")
+    form.bytes.push_bytes(bytes)
+    form.bytes.push_str("\r\n")
+}
+
+pub fn Multipart.send(mut form: Multipart, config: media.Config, path: str, context: mcp.RequestContext) -> Response
+    needs { http.Client, std.tasks.Tasks, mcp.stdio.Native, media.runtime.Control }
+    fails { jsonrpc.RpcError } {
+    form.bytes.push_str("--${form.boundary}--\r\n")
+    request(config, endpoint(config, path), .Some(form.bytes.view_of()), "multipart/form-data; boundary=${form.boundary}", context)?
+}
