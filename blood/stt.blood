@@ -1,0 +1,49 @@
+namespace media.stt
+
+@derive(std.Json)
+pub struct Request { pub audio_path: str, pub language: Option<str> = .None, pub prompt: Option<str> = .None }
+
+pub fn tools() -> Vec<mcp.Tool> {
+    [media.json.tool("transcribe_audio", "Transcribe a local audio or video file. Returns JSON with text, detected language, duration_seconds, and optional timed/speaker-attributed segments. The backend extracts video audio.",
+        r#"{"type":"object","properties":{"audio_path":{"type":"string","description":"Local audio or video path; ~ expands to HOME."},"language":{"type":["string","null"],"description":"Language hint such as en; omit for detection."},"prompt":{"type":["string","null"],"description":"Vocabulary, names or style to bias recognition."}},"required":["audio_path"]}"#)]
+}
+
+pub fn transcript(payload: std.json.Value) -> str fails { jsonrpc.RpcError } {
+    let text = media.json.text(payload, "text")
+    let raw_segments = media.json.field(payload, "segments")
+    if text.is_none() && !(raw_segments is .List(_)) { fail jsonrpc.RpcError.internal_error("transcription API response did not contain a transcript") }
+    let fields: Vec<(str, std.json.Value)> = [("provider", .Str("openai")), ("text", .Str(text ?? "")),
+        ("language", media.json.string(media.json.text(payload, "language"))), ("duration_seconds", media.json.numeric(payload, "duration"))]
+    let segments: Vec<std.json.Value> = []
+    if raw_segments is .List(items) {
+        for item in items.view_of() {
+            if media.non_empty(media.json.text(item, "text")) is .Some(text) {
+                let speaker = media.json.field(item, "speaker")
+                let speaker: std.json.Value = match speaker {
+                    .Null => .Null,
+                    .Str(text) => if text.is_empty() { std.json.Value.Null } else { std.json.Value.Str(text) },
+                    value => .Str(value.encode()),
+                }
+                segments.push(media.json.object([("text", .Str(text)), ("start_seconds", media.json.numeric(item, "start")),
+                    ("end_seconds", media.json.numeric(item, "end")), ("speaker", speaker)]))
+            }
+        }
+    }
+    if !segments.is_empty() { fields.push(("segments", media.json.list(segments))) }
+    media.json.object(fields).encode()
+}
+
+pub fn run(config: media.Config, args: std.json.Value, context: mcp.RequestContext) -> str
+    needs { http.Client, std.tasks.Tasks, std.sys.Fs, std.sys.Env, mcp.stdio.Native, media.runtime.Control }
+    fails { jsonrpc.RpcError } {
+    let request = media.json.decode<Request>(args)?
+    let bytes = media.files.read(request.audio_path)?
+    let parts = request.audio_path.split("/")
+    let form = media.transport.Multipart.new()
+    form.file("file", parts[parts.len() - 1], "application/octet-stream", bytes)
+    form.field("model", config.stt_model.clone() ?? "")
+    form.field("response_format", "verbose_json")
+    if media.non_empty(request.language) is .Some(language) { form.field("language", language) }
+    if media.non_empty(request.prompt) is .Some(prompt) { form.field("prompt", prompt) }
+    transcript(media.transport.json(form.send(config, "audio/transcriptions", context)?)?)?
+}

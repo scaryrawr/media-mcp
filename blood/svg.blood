@@ -1,0 +1,220 @@
+namespace media.svg
+
+@derive(std.Json)
+pub struct Request { pub image_path: str, pub temperature: Option<f64> = .None, pub output_path: Option<str> = .None }
+
+pub fn tools() -> Vec<mcp.Tool> {
+    [media.json.tool("image_to_svg", "Trace a local image into validated, editable SVG using the configured vision-language model. Good for icons, logos, diagrams and charts; returns the absolute path to the saved SVG.",
+        r#"{"type":"object","properties":{"image_path":{"type":"string","description":"Local source image path; source is never modified."},"temperature":{"type":["number","null"],"minimum":0,"maximum":2,"description":"Omit for greedy output; use 0-0.3 for exact details, 0.5-0.8 for photos."},"output_path":{"type":["string","null"]}},"required":["image_path"]}"#)]
+}
+
+pub fn prepare(bytes: [u8]) -> Vec<u8> fails { jsonrpc.RpcError } {
+    let source = image.decode(bytes, image.Caps.default()) catch {
+        _ => fail jsonrpc.RpcError.invalid_params("could not decode source image"),
+    }
+    let oriented = orient(source, exif_orientation(bytes))
+    let flat = image.flatten_rgba(oriented, 0xffffff) catch {
+        _ => fail jsonrpc.RpcError.invalid_params("could not flatten source image"),
+    }
+    let longest = std.num.max(flat.w, flat.h).to_u64()
+    let w = std.num.clamp((flat.w.to_u64() * 2048 + longest / 2) / longest, 1, 2048).to_u32()
+    let h = std.num.clamp((flat.h.to_u64() * 2048 + longest / 2) / longest, 1, 2048).to_u32()
+    let fitted = image.resample(flat, w, h, .Bicubic) catch {
+        _ => fail jsonrpc.RpcError.invalid_params("could not resize source image"),
+    }
+    let canvas = image.Image { w: 2048, h: 2048, pixels: Vec.filled(2048 * 2048 * 4, 127) }
+    for i in 0..2048 * 2048 { canvas.pixels[i * 4 + 3] = 255 }
+    let x = (2048 - w.to_u64()) / 2
+    let y = (2048 - h.to_u64()) / 2
+    for row in 0..h.to_u64() {
+        for col in 0..w.to_u64() {
+            let from = (row * w.to_u64() + col) * 4
+            let to = ((row + y) * 2048 + col + x) * 4
+            for c in 0..4 { canvas.pixels[to + c] = fitted.pixels[from + c] }
+        }
+    }
+    image.png_encode(canvas) catch {
+        _ => fail jsonrpc.RpcError.internal_error("could not encode model input"),
+    }
+}
+
+// EXIF uses a TIFF IFD. Unknown or truncated metadata is advisory and ignored.
+// JPEG Exif, PNG eXIf, and WebP EXIF all embed this same bounded structure.
+pub fn exif_orientation(bytes: [u8]) -> u64 {
+    if bytes.len() < 8 { return 1 }
+    for offset in 0..bytes.len() - 7 {
+        let little = bytes[offset] == 73 && bytes[offset + 1] == 73 && bytes[offset + 2] == 42 && bytes[offset + 3] == 0
+        let big = bytes[offset] == 77 && bytes[offset + 1] == 77 && bytes[offset + 2] == 0 && bytes[offset + 3] == 42
+        if !little && !big { continue }
+        let tiff = bytes[offset..]
+        let ifd = integer(tiff, 4, 4, little) ?? tiff.len()
+        if ifd > tiff.len() || tiff.len() - ifd < 2 { continue }
+        let count = integer(tiff, ifd, 2, little) ?? 0
+        let start = ifd + 2
+        if count > (tiff.len() - start) / 12 { continue }
+        for i in 0..count {
+            let at = start + i * 12
+            if integer(tiff, at, 2, little) == .Some(274) && integer(tiff, at + 2, 2, little) == .Some(3) && integer(tiff, at + 4, 4, little) == .Some(1) {
+                let value = integer(tiff, at + 8, 2, little) ?? 1
+                if value >= 1 && value <= 8 { return value }
+            }
+        }
+    }
+    1
+}
+
+priv fn integer(bytes: [u8], at: u64, width: u64, little: bool) -> Option<u64> {
+    if at > bytes.len() || width > bytes.len() - at { return .None }
+    let value: u64 = 0
+    for i in 0..width {
+        let index = if little { width - 1 - i } else { i }
+        value = value * 256 + bytes[at + index].to_u64()
+    }
+    .Some(value)
+}
+
+pub fn orient(source: image.Image, orientation: u64) -> image.Image {
+    if orientation <= 1 || orientation > 8 { return source.clone() }
+    let swap = orientation >= 5
+    let w = if swap { source.h } else { source.w }
+    let h = if swap { source.w } else { source.h }
+    let result = image.Image { w, h, pixels: Vec.filled(source.pixels.len(), 0) }
+    for y in 0..source.h.to_u64() {
+        for x in 0..source.w.to_u64() {
+            let max_x = source.w.to_u64() - 1
+            let max_y = source.h.to_u64() - 1
+            let (dx, dy) = match orientation {
+                2 => (max_x - x, y),
+                3 => (max_x - x, max_y - y),
+                4 => (x, max_y - y),
+                5 => (y, x),
+                6 => (max_y - y, x),
+                7 => (max_y - y, max_x - x),
+                _ => (y, max_x - x),
+            }
+            for c in 0..4 { result.pixels[(dy * w.to_u64() + dx) * 4 + c] = source.pixels[(y * source.w.to_u64() + x) * 4 + c] }
+        }
+    }
+    result
+}
+
+pub fn extract(text: str) -> str fails { jsonrpc.RpcError } {
+    let from: u64 = 0
+    loop {
+        let start = text.find_from("<svg", from) catch {
+            NotFound {} => fail jsonrpc.RpcError.internal_error("model did not produce a complete SVG element"),
+        }
+        let after = start + 4
+        if after < text.len() && (text.byte(after) == '>' || text.byte(after) == ' ' || text.byte(after) == '\n' || text.byte(after) == '\r' || text.byte(after) == '\t') {
+            let end = text.find_from("</svg>", after) catch {
+                NotFound {} => fail jsonrpc.RpcError.internal_error("model produced a truncated SVG element"),
+            }
+            let svg = text[start..end + 6].clone()
+            validate(svg)?
+            return svg
+        }
+        from = after
+    }
+}
+
+pub fn validate(svg: str) fails { jsonrpc.RpcError } {
+    let scanner = xml.Scanner.new()
+    scanner.push(svg)
+    scanner.finish()
+    let stack: Vec<str> = []
+    let roots: u64 = 0
+    loop {
+        let step = scanner.next() catch {
+            _ => fail jsonrpc.RpcError.internal_error("model produced malformed SVG XML"),
+        }
+        match step {
+            .Eof => break,
+            .NeedMore => fail jsonrpc.RpcError.internal_error("model produced truncated SVG XML"),
+            .Token(token) => {
+                let name = std.text.from_utf8_slice(token.qualified(scanner.buffer())) ?? ""
+                match token.kind {
+                    .StartTag | .EmptyTag => {
+                        let attributes = token.attrs(scanner.buffer())
+                        while attributes.next(scanner.buffer()) is .Some(attribute) { references(attribute.raw_value(scanner.buffer()))? }
+                        if stack.is_empty() {
+                            if name != "svg" || roots != 0 { fail jsonrpc.RpcError.internal_error("invalid SVG root") }
+                            roots += 1
+                        }
+                        if token.kind == .StartTag { stack.push(name) }
+                    },
+                    .EndTag => {
+                        if stack.is_empty() || (stack.pop() ?? "") != name { fail jsonrpc.RpcError.internal_error("mismatched SVG tags") }
+                    },
+                    .Declaration => fail jsonrpc.RpcError.internal_error("SVG declarations are not supported"),
+                    .Text => references(token.content(scanner.buffer()))?,
+                    _ => (),
+                }
+            },
+        }
+    }
+    if !stack.is_empty() || roots != 1 { fail jsonrpc.RpcError.internal_error("incomplete SVG XML") }
+}
+
+priv fn references(bytes: [u8]) fails { jsonrpc.RpcError } {
+    let i: u64 = 0
+    while i < bytes.len() {
+        if bytes[i] != '&' { i += 1; continue }
+        let start = i + 1
+        i = start
+        while i < bytes.len() && bytes[i] != ';' { i += 1 }
+        if i == bytes.len() { fail jsonrpc.RpcError.internal_error("unterminated SVG entity reference") }
+        let entity = std.text.from_utf8_slice(bytes[start..i]) ?? ""
+        if entity == "amp" || entity == "lt" || entity == "gt" || entity == "quot" || entity == "apos" { i += 1; continue }
+        let hex = entity.starts_with("#x")
+        let digits: u64 = if hex { 2 } else { 1 }
+        if !entity.starts_with("#") || entity.len() <= digits { fail jsonrpc.RpcError.internal_error("undefined SVG entity") }
+        let value: u64 = 0
+        for j in digits..entity.len() {
+            let byte = entity.byte(j)
+            let digit: u64 = if byte >= '0' && byte <= '9' { (byte - '0').to_u64() }
+                else if hex && byte >= 'a' && byte <= 'f' { (byte - 'a').to_u64() + 10 }
+                else if hex && byte >= 'A' && byte <= 'F' { (byte - 'A').to_u64() + 10 }
+                else { fail jsonrpc.RpcError.internal_error("invalid SVG character reference") }
+            value = value * (if hex { 16 } else { 10 }) + digit
+            if value > 0x10ffff { fail jsonrpc.RpcError.internal_error("SVG character reference out of range") }
+        }
+        if value != 9 && value != 10 && value != 13 && !(value >= 32 && value <= 0xd7ff) && !(value >= 0xe000 && value <= 0xfffd) && !(value >= 0x10000 && value <= 0x10ffff) {
+            fail jsonrpc.RpcError.internal_error("invalid XML character in SVG")
+        }
+        i += 1
+    }
+}
+
+pub fn completion(payload: std.json.Value) -> str fails { jsonrpc.RpcError } {
+    let choices = media.json.field(payload, "choices")
+    let .List(choices) = choices else { fail jsonrpc.RpcError.internal_error("chat API returned no choices") }
+    if choices.len() == 0 { fail jsonrpc.RpcError.internal_error("chat API returned no completion") }
+    let content = media.json.field(media.json.field(choices[0], "message"), "content")
+    if content is .Str(text) { return text.clone() }
+    if content is .List(parts) {
+        let text = ""
+        for part in parts.view_of() { if media.json.text(part, "text") is .Some(piece) { text.push(piece) } }
+        return text
+    }
+    fail jsonrpc.RpcError.internal_error("chat API returned no completion text")
+}
+
+pub fn run(config: media.Config, args: std.json.Value, context: mcp.RequestContext) -> str
+    needs { http.Client, std.tasks.Tasks, std.sys.Fs, std.sys.Env, std.sys.Clock, mcp.stdio.Native, media.runtime.Control }
+    fails { std.sys.IoError, jsonrpc.RpcError } {
+    let request = media.json.decode<Request>(args)?
+    let temperature = request.temperature ?? 0.0
+    if !temperature.is_finite() || temperature < 0.0 || temperature > 2.0 { fail jsonrpc.RpcError.invalid_params("temperature must be between 0 and 2") }
+    let bytes = prepare(media.files.read(request.image_path)?)?
+    let content = media.json.list([
+        media.json.object([("type", .Str("image_url")), ("image_url", media.json.object([("url", .Str("data:image/png;base64,${std.enc.base64_str(bytes, .Standard)}"))]))]),
+        media.json.object([("type", .Str("text")), ("text", .Str("<image> SVG:"))]),
+    ])
+    let body = media.json.object([("model", .Str(config.svg_model.clone() ?? "")), ("temperature", media.json.number(.Some(temperature))),
+        ("max_tokens", std.json.Value.parse("30000") ?? .Null), ("messages", media.json.list([media.json.object([("role", .Str("user")), ("content", content)])]))])
+    let svg = extract(completion(media.transport.json(media.transport.post(config, "chat/completions", body, context)?)?)?)?
+    let path = media.files.output(request.output_path, "image/svg+xml")?
+    if media.runtime.cancelled(context) { fail jsonrpc.RpcError.internal_error("SVG request cancelled") }
+    media.files.save(path, std.bytes.of_str(svg))?
+    media.json.object([("provider", .Str("openai")), ("temperature", media.json.number(request.temperature)), ("svg", .Str(path))]).encode()
+}

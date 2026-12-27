@@ -1,6 +1,46 @@
 # AGENTS.md
 
-`media-mcp`: Rust binary crate implementing an MCP stdio server (via `rmcp`)
+`media-mcp`: native Blood MCP stdio server using `scaryrawr/blood-mcp-sdk`.
+The current implementation lives in `blood/`, with a pinned `package.blood`
+and `package.lock`. Build with `blood build -o build/media-mcp` (Blood 0.0.24).
+Runtime HTTP/HTTPS uses Blood's native `http` package, with no subprocesses.
+The Rust code below is
+retained as a migration reference and contract-test harness.
+
+## Blood implementation
+
+- `blood/config.blood`: startup dotenv/environment merging; blank models
+  disable their families. Never read or log the user's `.env` while debugging.
+- `blood/server.blood`: catalog composition and effectful SDK dispatch.
+  `image.blood`, `tts.blood`, `stt.blood`, and `svg.blood` own each family.
+- `blood/transport.blood`: native `http.Client` requests, multipart
+  construction, binary/JSON responses; deliberately no request timeout.
+  `main.blood` wires the HTTP reactor and redirect middleware, allowing local
+  HTTP/private IPs and certificate-checked HTTPS. Response cap: 256 MiB.
+- `blood/runtime.blood`: bounded concurrent input reader and cooperative
+  cancellation; a cancelled call cancels the HTTP task scope, closes its
+  socket and suppresses its reply. `Control` is shareable across scoped tasks.
+- `blood/compat.blood`: only legacy handshake/metadata translation. Do not
+  fork or duplicate the SDK's tools/schema/protocol implementation.
+- `blood/files.blood`: tilde expansion, absolute output paths and suffixes.
+
+Inner loop: `blood test`. Finish with `blood check`, `blood lint`, and
+`blood build -o build/media-mcp`. Run Blood commands serially: their default
+store updates can supersede a concurrent test selection.
+
+Keep the original black-box tests in `tests/e2e.rs`. Run them against the
+Blood executable with
+`MEDIA_MCP_TEST_BIN="$PWD/build/media-mcp" cargo test --test e2e`.
+Only the harness's executable selector differs from the original; don't
+weaken requests/assertions to make the port pass. Additional mock-backend
+tests: `python3 tests/blood_interop.py --server build/media-mcp`. The compiled
+server runs with an empty PATH to prevent HTTP executable dependencies. No services,
+credentials, or real model calls are needed. Run the Rust gates below too
+while the reference implementation remains in the repository.
+
+## Rust reference
+
+The original Rust binary crate implements an MCP stdio server (via `rmcp`)
 that exposes media tools — image generation/editing, image-to-SVG tracing,
 text-to-speech, and speech-to-text — backed by an OpenAI-compatible API
 (e.g. omlx). Local MCP client wiring (debug binary, model, env) lives in

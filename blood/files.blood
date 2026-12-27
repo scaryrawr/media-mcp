@@ -1,0 +1,66 @@
+namespace media.files
+
+pub fn expand(path: str) -> str needs { std.sys.Env } {
+    let home = std.sys.Env.var("HOME") ?? "~"
+    if path == "~" { return home }
+    if path.starts_with("~/") { return "$home/${path[2..]}" }
+    path.clone()
+}
+
+pub fn read(source: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Env } fails { jsonrpc.RpcError } {
+    if source.trim().is_empty() { fail jsonrpc.RpcError.invalid_params("source path must not be empty") }
+    let path = expand(source.trim())
+    let bytes = std.sys.Fs.read(path) catch {
+        std.sys.IoError { .. } => fail jsonrpc.RpcError.invalid_params("could not read source file: $path"),
+    }
+    if bytes.is_empty() { fail jsonrpc.RpcError.invalid_params("source file is empty: $path") }
+    bytes
+}
+
+pub fn extension(mime: str) -> str {
+    match mime {
+        "image/jpeg" => "jpg",
+        "image/webp" => "webp",
+        "image/svg+xml" => "svg",
+        "image/png" => "png",
+        "audio/wav" | "audio/x-wav" | "audio/wave" => "wav",
+        "audio/flac" | "audio/x-flac" => "flac",
+        "audio/opus" => "opus",
+        "audio/ogg" => "ogg",
+        "audio/aac" => "aac",
+        "audio/mp4" => "m4a",
+        "audio/pcm" | "audio/l16" => "pcm",
+        _ => "mp3",
+    }
+}
+
+pub fn image_mime(source: str) -> str {
+    let path = source.lower()
+    if path.ends_with(".jpg") || path.ends_with(".jpeg") { return "image/jpeg" }
+    if path.ends_with(".webp") { return "image/webp" }
+    "image/png"
+}
+
+pub fn indexed(path: str, index: u64, count: u64) -> str {
+    if count <= 1 { return path.clone() }
+    let parts = path.split("/")
+    let name = parts[parts.len() - 1]
+    let dot = name.rfind(".") ?? name.len()
+    let stem = name[..dot]
+    let ext = if dot < name.len() { name[dot..].clone() } else { ".png" }
+    let prefix = path[..path.len() - name.len()]
+    "$prefix${stem}_${index + 1}$ext"
+}
+
+pub fn output(requested: Option<str>, mime: str) -> str needs { std.sys.Env, std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    let path = if media.non_empty(requested) is .Some(supplied) { expand(supplied) } else {
+        std.path.join(std.sys.temp_dir(), "media-mcp-${std.time.wall_ns()}-${std.perf.now_ns()}.${extension(mime)}")
+    }
+    std.sys.Fs.resolve(path)?
+}
+
+pub fn save(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let parent = std.path.parent(path) ?? "."
+    std.sys.Fs.make_dir_all(parent)?
+    std.sys.Fs.write(path, std.slice.to_vec(bytes))?
+}

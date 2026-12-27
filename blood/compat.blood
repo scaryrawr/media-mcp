@@ -1,0 +1,80 @@
+namespace media.compat
+
+priv struct Pending { priv id: str, priv version: str, priv ping: bool = false }
+pub struct Bridge { priv legacy: bool = false, priv pending: Vec<Pending> = [] }
+
+pub fn Bridge.new() -> Bridge { Bridge {} }
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Initialize { priv protocol_version: str, priv client_info: mcp.Implementation, priv capabilities: std.json.Value }
+
+// Translate only the legacy handshake and metadata at the transport boundary.
+// The SDK still owns catalogs, schema validation, tool dispatch, and replies.
+pub fn Bridge.input(mut bridge: Bridge, line: str) -> Option<str> {
+    let payload = std.json.Value.parse(line) ?? .Null
+    let method = media.json.text(payload, "method") ?? ""
+    if method == "notifications/initialized" && bridge.legacy { return .None }
+    let params = media.json.field(payload, "params")
+    if method == "initialize" {
+        let decoded = (try std.json.decode<Initialize>(params.encode())).ok()
+        let .Some(decoded) = decoded else { return .Some(line.clone()) }
+        let version = decoded.protocol_version
+        if version.is_empty() || !(decoded.capabilities is .Object { .. }) { return .Some(line.clone()) }
+        let version = if version == "2024-11-05" || version == "2025-03-26" || version == "2025-06-18" { version } else { "2025-06-18" }
+        bridge.legacy = true
+        bridge.pending.push(Pending { id: media.json.field(payload, "id").encode(), version })
+        return .Some(request(payload, "server/discover", metadata(mcp.empty_object())).encode())
+    }
+    let meta = media.json.field(params, "_meta")
+    if bridge.legacy && meta.get_view("io.modelcontextprotocol/protocolVersion").is_none() {
+        if params.get_view("_meta").is_some() && !(meta is .Object { .. }) { return .Some(line.clone()) }
+        if method == "ping" {
+            bridge.pending.push(Pending { id: media.json.field(payload, "id").encode(), version: "", ping: true })
+            return .Some(request(payload, "server/discover", metadata(mcp.empty_object())).encode())
+        }
+        return .Some(request(payload, method, metadata(params)).encode())
+    }
+    .Some(line.clone())
+}
+
+pub fn Bridge.output(mut bridge: Bridge, line: str) -> str {
+    let payload = std.json.Value.parse(line) ?? .Null
+    let key = media.json.field(payload, "id").encode()
+    for i in 0..bridge.pending.len() {
+        if bridge.pending[i].id == key {
+            let pending = bridge.pending.remove(i) ?? Pending { id: "", version: "" }
+            if payload.get_view("error").is_some() { return line.clone() }
+            let result = if pending.ping { mcp.empty_object() } else {
+                media.json.object([("protocolVersion", .Str(pending.version)), ("capabilities", media.json.object([("tools", mcp.empty_object())])),
+                    ("serverInfo", media.json.object([("name", .Str("media-mcp")), ("version", .Str("0.2.0"))]))])
+            }
+            return media.json.object([("jsonrpc", .Str("2.0")), ("id", media.json.field(payload, "id")), ("result", result)]).encode()
+        }
+    }
+    line.clone()
+}
+
+priv fn metadata(params: std.json.Value) -> std.json.Value {
+    let fields: Vec<(str, std.json.Value)> = []
+    if params is .Object { keys, values } {
+        for i in 0..std.num.min(keys.len(), values.len()) {
+            if keys[i] != "_meta" { fields.push((keys[i].clone(), values[i].clone())) }
+        }
+    }
+    let meta: Vec<(str, std.json.Value)> = []
+    let original = media.json.field(params, "_meta")
+    if original is .Object { keys, values } {
+        for i in 0..std.num.min(keys.len(), values.len()) { meta.push((keys[i].clone(), values[i].clone())) }
+    }
+    meta.push(("io.modelcontextprotocol/protocolVersion", .Str("2026-07-28")))
+    meta.push(("io.modelcontextprotocol/clientCapabilities", mcp.empty_object()))
+    fields.push(("_meta", media.json.object(meta)))
+    media.json.object(fields)
+}
+
+priv fn request(payload: std.json.Value, method: str, params: std.json.Value) -> std.json.Value {
+    let fields: Vec<(str, std.json.Value)> = [("jsonrpc", .Str("2.0")), ("method", .Str(method.clone())), ("params", params.clone())]
+    if payload.get_view("id").is_some() { fields.push(("id", media.json.field(payload, "id"))) }
+    media.json.object(fields)
+}

@@ -1,0 +1,45 @@
+namespace media.tts
+
+@derive(std.Json)
+pub struct Reference { pub path: str, pub transcript: str }
+
+@derive(std.Json)
+pub struct Request {
+    pub text: str,
+    pub voice: Option<str> = .None,
+    pub instructions: Option<str> = .None,
+    pub reference_audio: Option<Reference> = .None,
+    pub output_path: Option<str> = .None,
+}
+
+pub fn tools() -> Vec<mcp.Tool> {
+    [media.json.tool("generate_speech", "Synthesize speech from text. Returns the absolute path to the saved audio. Voice cloning requires a reference clip and its transcript together; model support varies.",
+        r#"{"type":"object","properties":{"text":{"type":"string","description":"Text spoken as written; punctuation controls delivery."},"voice":{"type":["string","null"],"description":"Model-dependent voice name; omit for provider default."},"instructions":{"type":["string","null"],"description":"Direction for tone, accent, emotional range and pacing."},"reference_audio":{"anyOf":[{"type":"null"},{"type":"object","properties":{"path":{"type":"string","description":"Local reference audio path."},"transcript":{"type":"string","description":"Exactly what is spoken in the clip."}},"required":["path","transcript"]}]},"output_path":{"type":["string","null"]}},"required":["text"]}"#)]
+}
+
+pub fn run(config: media.Config, args: std.json.Value, context: mcp.RequestContext) -> str
+    needs { http.Client, std.tasks.Tasks, std.sys.Fs, std.sys.Env, std.sys.Clock, mcp.stdio.Native, media.runtime.Control }
+    fails { std.sys.IoError, jsonrpc.RpcError } {
+    let request = media.json.decode<Request>(args)?
+    if request.text.trim().is_empty() { fail jsonrpc.RpcError.invalid_params("text must not be empty") }
+    let fields: Vec<(str, std.json.Value)> = [("model", .Str(config.tts_model.clone() ?? "")), ("input", .Str(request.text))]
+    let voice = media.non_empty(request.voice)
+    if voice is .Some(voice) { fields.push(("voice", .Str(voice.clone()))) }
+    if media.non_empty(request.instructions) is .Some(text) { fields.push(("instructions", .Str(text))) }
+    if request.reference_audio is .Some(reference) {
+        let transcript = reference.transcript.trim()
+        if transcript.is_empty() { fail jsonrpc.RpcError.invalid_params("reference_audio.transcript must not be empty") }
+        let bytes = media.files.read(reference.path)?
+        fields.push(("ref_audio", .Str(std.enc.base64_str(bytes, .Standard))))
+        fields.push(("ref_text", .Str(transcript)))
+    }
+    let response = media.transport.post(config, "audio/speech", media.json.object(fields), context)?
+    if response.bytes.is_empty() || response.mime.starts_with("application/json") {
+        fail jsonrpc.RpcError.internal_error("audio API response did not contain audio data")
+    }
+    let mime = if response.mime.starts_with("audio/") { response.mime.clone() } else { "audio/mpeg" }
+    let path = media.files.output(request.output_path, mime)?
+    if media.runtime.cancelled(context) { fail jsonrpc.RpcError.internal_error("speech request cancelled") }
+    media.files.save(path, response.bytes)?
+    media.json.object([("provider", .Str("openai")), ("voice", media.json.string(voice)), ("audio", .Str(path))]).encode()
+}

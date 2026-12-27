@@ -46,7 +46,10 @@ impl Session {
     /// so tests never observe whatever the calling shell happens to export.
     async fn spawn(configured: &[(&str, &str)]) -> Self {
         let cwd = isolated_cwd();
-        let mut command = Command::new(env!("CARGO_BIN_EXE_media-mcp"));
+        // Keep the exact same black-box contract tests usable by rewrites.
+        let binary = std::env::var_os("MEDIA_MCP_TEST_BIN")
+            .unwrap_or_else(|| env!("CARGO_BIN_EXE_media-mcp").into());
+        let mut command = Command::new(binary);
         command
             .env_clear()
             .current_dir(&cwd)

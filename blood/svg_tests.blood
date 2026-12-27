@@ -1,0 +1,32 @@
+namespace media.svg
+
+test "SVG extraction rejects incomplete and malformed XML" {
+    assert(extract("preface <svgfoo></svgfoo> <svg><path d=\"M0 0\"/></svg> trailing")? == "<svg><path d=\"M0 0\"/></svg>")
+    assert(extract("<svg><text>&amp;&#65;&#x1f600;</text><![CDATA[&literal]]></svg>")? == "<svg><text>&amp;&#65;&#x1f600;</text><![CDATA[&literal]]></svg>")
+    for text in ["<svg><path></svg>", "<svg><path/>", "<svgfoo></svg>", "<svg><path a=\"1\" a=\"2\"/></svg>",
+        "<svg><text>&unknown;</text></svg>", "<svg a=\"&#0;\"></svg>", "<svg>&#xD800;</svg>", "<svg>&#99999999999999999999999999999999;</svg>"] {
+        assert((try extract(text)).is_err())
+    }
+}
+
+test "EXIF orientation supports both TIFF byte orders and truncation" {
+    let little: Vec<u8> = [73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0]
+    let big: Vec<u8> = [77, 77, 0, 42, 0, 0, 0, 8, 0, 1, 1, 18, 0, 3, 0, 0, 0, 1, 0, 8, 0, 0]
+    assert(exif_orientation(little) == 6)
+    assert(exif_orientation(big) == 8)
+    assert(exif_orientation(little[..12]) == 1)
+    let source = image.Image { w: 2, h: 1, pixels: [255, 0, 0, 255, 0, 255, 0, 255] }
+    let rotated = orient(source, 6)
+    assert(rotated.w == 1 && rotated.h == 2)
+    assert(rotated.pixels == source.pixels)
+}
+
+test "SVG model input is flattened white and centered on gray" {
+    let source = image.Image { w: 2, h: 1, pixels: [255, 0, 0, 0, 0, 255, 0, 0] }
+    let png = image.png_encode(source)?
+    let prepared = image.decode(prepare(png)?, image.Caps.default())?
+    assert(prepared.w == 2048 && prepared.h == 2048)
+    assert(prepared.pixels[0] == 127 && prepared.pixels[3] == 255)
+    let center: u64 = (1024 * 2048 + 1024) * 4
+    assert(prepared.pixels[center] == 255 && prepared.pixels[center + 1] == 255 && prepared.pixels[center + 2] == 255)
+}

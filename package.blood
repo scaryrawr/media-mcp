@@ -1,0 +1,20 @@
+Package {
+    name: "media"
+    version: "0.2.0"
+    toolchain: "0.0.24"
+    entry: "media.main"
+    src: "blood"
+    deps: [
+        Dep { name: "mcp", source: .Git { url: "https://github.com/scaryrawr/blood-mcp-sdk.git", rev: "ecac420e9be3ceeaeca1d61db9d4c57082ff6659" }, caps: [.Stdio, .Fs, .Clock, .Process, .Net, .Scheduler] }
+        Dep { name: "jsonrpc", source: .Blood }
+        Dep { name: "image", source: .Blood }
+        Dep { name: "xml", source: .Blood }
+        Dep { name: "config", source: .Blood, caps: [.Fs, .Env] }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+    ]
+    grants: [
+        Grant { via: ["http", "schedule"], caps: [.Clock] }
+        Grant { via: ["http", "tls"], caps: [.Fs] }
+        Grant { via: ["http", "tls.io"], caps: [.Fs, .Net] }
+    ]
+}

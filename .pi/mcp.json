@@ -2,7 +2,7 @@
   "$schema": "https://pi.dev/schemas/mcp.schema.json",
   "mcpServers": {
     "media": {
-      "command": "./target/debug/media-mcp",
+      "command": "./build/media-mcp",
       "cwd": ".",
       "description": "Media generation: image generation/editing, image-to-SVG tracing, text-to-speech, and speech-to-text via a local OpenAI-compatible API",
       "timeout": 900
