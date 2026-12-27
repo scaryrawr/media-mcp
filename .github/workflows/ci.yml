@@ -10,28 +10,12 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  CARGO_TERM_COLOR: always
-
 jobs:
   check:
-    name: Blood port and Rust reference
+    name: Blood checks and executable contracts
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-
-      - uses: actions-rust-lang/setup-rust-toolchain@v2
-        with:
-          components: rustfmt, clippy
-
-      - name: Format check
-        run: cargo fmt --check
-
-      - name: Clippy
-        run: cargo clippy --all-targets -- -D warnings
-
-      - name: Tests
-        run: cargo test
 
       - name: Install verified Blood 0.0.24
         shell: bash
@@ -68,8 +52,8 @@ jobs:
       - name: Build native Blood server
         run: blood build -o build/media-mcp
 
-      - name: Original Rust executable contracts against Blood
-        run: MEDIA_MCP_TEST_BIN="$PWD/build/media-mcp" cargo test --test e2e
+      - name: Executable tool-registration contracts
+        run: python3 tests/e2e.py --server build/media-mcp
 
       - name: Blood mock-backend interoperability
         run: python3 tests/blood_interop.py --server build/media-mcp

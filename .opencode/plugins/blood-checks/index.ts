@@ -7,10 +7,10 @@ import { Plugin } from "@opencode/plugin"
 
 // Stop validation: the same gates CI runs (.github/workflows/ci.yml) and
 // hooks/pre-commit enforces, applied when a session's turn ends so nothing
-// reaches a commit that the agent left unformatted or with clippy warnings.
+// reaches a commit that the agent left with Blood check or lint failures.
 const CHECKS = [
-  { label: "cargo fmt --check", args: ["fmt", "--check"] },
-  { label: "cargo clippy --all-targets -- -D warnings", args: ["clippy", "--all-targets", "--", "-D", "warnings"] },
+  { label: "blood check", args: ["check"] },
+  { label: "blood lint", args: ["lint"] },
 ]
 
 // Hand-backs per turn before giving up, so a finding the agent cannot fix
@@ -27,10 +27,10 @@ const hashID = (sessionID: string, kind: string) =>
 const handbackIDs = (sessionID: string) =>
   Array.from({ length: MAX_HANDBACKS }, (_, index) => hashID(sessionID, `handback-${index + 1}`))
 
-function runCargo(args: readonly string[], cwd: string) {
+function runBlood(args: readonly string[], cwd: string) {
   return new Promise<{ failed: boolean; output: string }>((resolve) => {
     execFile(
-      "cargo",
+      "blood",
       [...args],
       { cwd, timeout: CHECK_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024 },
       (error, stdout, stderr) => {
@@ -42,11 +42,11 @@ function runCargo(args: readonly string[], cwd: string) {
   })
 }
 
-function findCargoRoot(start: string): string | undefined {
+function findBloodRoot(start: string): string | undefined {
   let dir = start
 
   for (;;) {
-    if (existsSync(join(dir, "Cargo.toml"))) return dir
+    if (existsSync(join(dir, "package.blood"))) return dir
 
     const parent = dirname(dir)
     if (parent === dir) return undefined
@@ -60,13 +60,13 @@ function clip(text: string): string {
 }
 
 export default Plugin.define({
-  id: "rust-checks",
+  id: "blood-checks",
   async setup(ctx) {
     const projectDir = ctx.location.directory
     const active = new Set<string>()
     const controller = new AbortController()
 
-    const stateKey = (sessionID: string) => `rust-checks.state.${sessionID}`
+    const stateKey = (sessionID: string) => `blood-checks.state.${sessionID}`
 
     const loadState = async (sessionID: string) => {
       // ctx.storage hands back untyped JSON; parse the one field this plugin
@@ -93,12 +93,14 @@ export default Plugin.define({
     }
 
     const stopCheck = async (sessionID: string) => {
-      const root = findCargoRoot(projectDir)
+      const root = findBloodRoot(projectDir)
+
       if (!root) return
 
       const failures: string[] = []
+
       for (const check of CHECKS) {
-        const result = await runCargo(check.args, root)
+        const result = await runBlood(check.args, root)
 
         if (result.failed) failures.push(`${check.label} failed:\n${clip(result.output)}`)
       }
@@ -125,7 +127,7 @@ export default Plugin.define({
         id: hashID(sessionID, `handback-${next}`),
         sessionID,
         text: [
-          "Stop validation failed. Fix the reported formatting and clippy findings, then rerun",
+          "Stop validation failed. Fix the reported Blood check and lint findings, then rerun",
           "the failing commands yourself to confirm they pass before finishing. Do not disable",
           "the checks, suppress findings, or make unrelated changes.",
           "",
@@ -183,11 +185,11 @@ export default Plugin.define({
 
             await ctx.storage.remove(stateKey(sessionID))
           } catch (cause) {
-            console.error("[rust-checks] event failed:", cause)
+            console.error("[blood-checks] event failed:", cause)
           }
         }
       } catch (cause) {
-        if (!controller.signal.aborted) console.error("[rust-checks] event stream stopped:", cause)
+        if (!controller.signal.aborted) console.error("[blood-checks] event stream stopped:", cause)
       }
     })()
 

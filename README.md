@@ -42,14 +42,11 @@ blood build -o build/media-mcp
 ```
 
 Run `build/media-mcp`, or copy it to a directory on your `PATH` under the
-name `media-mcp`. It is a native Blood executable; it does not invoke Rust
-or require the Blood compiler at runtime. HTTP/HTTPS, redirects, image
+name `media-mcp`. It is a native executable and does not require the Blood
+compiler at runtime. HTTP/HTTPS, redirects, image
 processing, and protocol handling all run in Blood using its built-in packages.
 There is no runtime dependency on curl or any other HTTP command-line tool.
 The SDK commit and package contents are pinned in `package.lock`.
-
-The original Rust implementation remains under `src/` as a migration
-reference. `cargo build` still builds that version, not the Blood port.
 
 ## Configure
 
@@ -124,8 +121,8 @@ coding agent ships in [.pi/mcp.json](.pi/mcp.json).
   bicubic-resized, and centered on a gray 2048×2048 canvas. DTD declarations
   are rejected; generated SVG must have balanced, lexically valid XML tags
   and valid entity/character references. The native decoder supports PNG,
-  JPEG, WebP, GIF, BMP, QOI, and PPM (up to 32 million source pixels). Unlike
-  the Rust reference, it does not decode TIFF; convert TIFF inputs first.
+  JPEG, WebP, GIF, BMP, QOI, and PPM (up to 32 million source pixels).
+  It does not decode TIFF; convert TIFF inputs first.
 - Blood, its TLS implementation, and the SDK are pre-alpha and not
   security-audited. Only configured
   local clients should access this server; its tools can read and write local
@@ -141,11 +138,13 @@ blood test
 blood check
 blood lint
 blood build -o build/media-mcp
-# The original black-box tests, with their requests/assertions unchanged:
-MEDIA_MCP_TEST_BIN="$PWD/build/media-mcp" cargo test --test e2e
+# Black-box tool-registration contracts, no backend needed:
+python3 tests/e2e.py --server build/media-mcp
 # Mock HTTP backend: all five tools, both protocols, failures and cancellation:
 python3 tests/blood_interop.py --server build/media-mcp
 ```
 
-`MEDIA_MCP_TEST_BIN` selects an absolute executable path for the Rust e2e
-harness. Without it, those tests still run against the Cargo-built Rust binary.
+The executable test harnesses use only Python's standard library. Each server
+runs with an empty `PATH` and a cleared environment in an isolated working
+directory. The tool-registration suite preserves the original 11 black-box
+cases and their legacy MCP handshake; no real media backend is needed.

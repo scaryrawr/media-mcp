@@ -1,4 +1,4 @@
-"""Hermetic compiled-server tests; complements (does not replace) Rust e2e.rs.
+"""Hermetic compiled-server tests; complements tests/e2e.py.
 
 Run: python3 tests/blood_interop.py --server build/media-mcp
 Only Python's standard library is needed. No media backend is used. Server
@@ -116,9 +116,9 @@ class Backend(http.server.BaseHTTPRequestHandler):
 
 
 class Session:
-    def __init__(self, cwd, env=None, modern=False):
+    def __init__(self, cwd, env=None, modern=False, binary=None):
         self.modern = modern
-        self.process = subprocess.Popen([str(SERVER)], cwd=cwd, env={"PATH": "", **(env or {})},
+        self.process = subprocess.Popen([str(binary or SERVER)], cwd=cwd, env={"PATH": "", **(env or {})},
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.messages = queue.Queue()
         self.next_id = 0
