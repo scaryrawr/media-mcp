@@ -17,15 +17,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install verified Blood 0.0.24
+      - name: Install verified Blood 0.0.30
         shell: bash
         run: |
           set -euo pipefail
           root="$RUNNER_TEMP/blood"
           mkdir -p "$root"
           cd "$root"
-          archive=blood-0.0.24-linux-x86_64.tar.gz
-          url=https://github.com/anomalyco/blood/releases/download/v0.0.24
+          archive=blood-0.0.30-linux-x86_64.tar.gz
+          url=https://github.com/anomalyco/blood/releases/download/v0.0.30
           python3 - "$url" "$archive" <<'PY'
           import sys
           from urllib.request import urlretrieve

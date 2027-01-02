@@ -1,0 +1,4 @@
+Workspace {
+    members: [".", "vendor/blood-mcp-sdk"]
+    toolchain: "0.0.30"
+}

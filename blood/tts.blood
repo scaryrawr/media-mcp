@@ -17,6 +17,41 @@ pub fn tools() -> Vec<mcp.Tool> {
         r#"{"type":"object","properties":{"text":{"type":"string","description":"Text spoken as written; punctuation controls delivery."},"voice":{"type":["string","null"],"description":"Model-dependent voice name; omit for provider default."},"instructions":{"type":["string","null"],"description":"Direction for tone, accent, emotional range and pacing."},"reference_audio":{"anyOf":[{"type":"null"},{"type":"object","properties":{"path":{"type":"string","description":"Local reference audio path."},"transcript":{"type":"string","description":"Exactly what is spoken in the clip."}},"required":["path","transcript"]}]},"output_path":{"type":["string","null"]}},"required":["text"]}"#)]
 }
 
+pub fn skill() -> mcp.skills.File {
+    mcp.skills.File.text("SKILL.md", """
+        ---
+        name: speech-generation
+        description: Synthesize spoken audio from text with generate_speech, optionally cloning a voice from a local reference clip and its exact transcript. Returns the absolute path to the saved audio file.
+        ---
+        # Speech synthesis
+
+        Call `generate_speech` to turn text into audio and save it as a local file.
+
+        ## Arguments
+
+        - `text` (required): text to speak, written as it should be read. Punctuation controls delivery.
+        - `voice` (optional): model-dependent voice name; omit for the provider default.
+        - `instructions` (optional): direction for tone, accent, emotional range, and pacing.
+        - `reference_audio` (optional): `{"path": "/local/clip.wav", "transcript": "exact words spoken"}` for voice cloning. Both fields are required together, and the transcript should match the clip exactly. Model support varies; if cloning is unsupported, omit `reference_audio`.
+        - `output_path` (optional): destination file for the audio. Defaults to temporary storage with an extension matching the returned format.
+
+        Example arguments:
+        ```json
+        {"text": "Hello! Welcome to the demo.", "instructions": "warm and cheerful"}
+        ```
+
+        ## Result
+
+        Returns JSON text: `{"provider": "openai", "voice": ..., "audio": "/absolute/path/out.wav"}`. Use the `audio` path from the result; never invent it. Empty text is rejected before contacting the backend.
+
+        ## Notes
+
+        - If you have a reference clip but no transcript, use `transcribe_audio` first when it is available.
+        - Synthesis can take time, especially with long text or voice cloning.
+        - Source reference audio is never modified.
+        """)
+}
+
 pub fn run(config: media.Config, args: std.json.Value, context: mcp.RequestContext) -> str
     needs { http.Client, std.tasks.Tasks, std.sys.Fs, std.sys.Env, std.sys.Clock, mcp.stdio.Native, media.runtime.Control }
     fails { std.sys.IoError, jsonrpc.RpcError } {

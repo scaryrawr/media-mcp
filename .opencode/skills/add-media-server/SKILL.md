@@ -26,8 +26,12 @@ Load the Blood skill, read `AGENTS.md`, and read the closest family end-to-end:
 2. **Family** — add `blood/<family>.blood` under `namespace media.<family>`.
    Export `tools() -> Vec<mcp.Tool>` with descriptive input schemas and an
    effectful operation such as `run(config, args, context) -> str`.
-   Decode typed arguments with `media.json.decode`, validate source inputs,
-   and return serialized tool-result JSON. Keep family logic in this module.
+   Also export `skill() -> mcp.skills.File` returning `SKILL.md` via
+   `mcp.skills.File.text`, with YAML frontmatter (`name` matching the parent
+   directory, plus a concise `description`) and guidance covering arguments,
+   result JSON shape, and follow-up workflows. Decode typed arguments with
+   `media.json.decode`, validate source inputs, and return serialized
+   tool-result JSON. Keep family logic in this module.
 3. **Backend** — reuse `media.transport.post` or `Multipart` rather than
    implementing HTTP again. Native HTTP owns URL construction, Bearer auth,
    binary responses, status checks, redirects, response limits, and cancellation.
@@ -36,21 +40,27 @@ Load the Blood skill, read `AGENTS.md`, and read the closest family end-to-end:
    output saving; check cancellation before saving a result.
 4. **Registration** — in `blood/server.blood`, append the family's tools only
    when its model is configured, and add its operation to `App.run` dispatch.
-   Do not duplicate the SDK's schema validation or protocol dispatcher.
+   Do not duplicate the SDK's schema validation or protocol dispatcher. In
+   `blood/skills.blood`, register the family's skill under
+   `skill://media-mcp/<skill-name>` only when the same model is configured,
+   keeping registration order deterministic (alphabetical by skill name).
 5. **Unit tests** — add sibling `*_tests.blood` tests covering argument/schema
    rules, backend parsing, request construction, and output behavior. Extend
-   `blood/server_tests.blood` for conditional registration and schema validity.
-   Native HTTP has `http.Client.Stub` for hermetic transport tests.
-6. **Executable contracts** — extend `tests/e2e.py` with exact tool names for
-   the new model configured, missing, and whitespace-only. Update the all-models
-   case. Keep cleared environments, isolated working directories, and the raw
-   legacy handshake. Never call a real media backend in this suite.
+   `blood/server_tests.blood` for conditional registration and schema validity,
+   and `blood/skills_tests.blood` for the new skill's conditional presence,
+   manifest, and tool-name content. Native HTTP has `http.Client.Stub` for
+   hermetic transport tests.
+6. **Executable contracts** — extend `tests/e2e.py` with exact tool names and
+   skill names for the new model configured, missing, and whitespace-only.
+   Update the all-models cases and legacy resource discovery. Keep cleared
+   environments, isolated working directories, and the raw legacy handshake.
+   Never call a real media backend in this suite.
 7. **Mock backend** — extend `tests/blood_interop.py` for success, malformed or
    failed backend replies, and cancellation in both protocol modes. The compiled
    server must work with an empty PATH. Use only Python's standard library.
-8. **Docs** — update the README tool list, env-var table, and client example,
-   plus `.env.example`. Do not add developer-specific `env` values to the
-   committed `.mcp.json` or `.pi/mcp.json`.
+8. **Docs** — update the README tool list, skills table, env-var table, and
+   client example, plus `.env.example`. Do not add developer-specific `env`
+   values to the committed `.mcp.json` or `.pi/mcp.json`.
 9. **Gates** — use `blood test` in the inner loop. Finish with `blood check`,
    `blood lint`, `blood build -o build/media-mcp`, and both Python executable
    suites. Run Blood commands serially. The stop-validation plugin and
@@ -58,7 +68,10 @@ Load the Blood skill, read `AGENTS.md`, and read the closest family end-to-end:
 
 ## Invariants
 
-- Unconfigured family means zero advertised tools, not tools that always fail.
+- Unconfigured family means zero advertised tools and zero skills, not tools or
+  skills that always fail.
+- Keep each family's `SKILL.md` content beside its tool definitions so the
+  skill catalog follows registration rather than hand-maintained duplicates.
 - Keep backend payloads, parsing, and output details within the family module.
 - Preserve the SDK boundary and legacy bridge; adding a family must not change
   MCP handshake or cancellation behavior.

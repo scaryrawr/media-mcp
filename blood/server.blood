@@ -1,6 +1,14 @@
 namespace media
 
-pub struct App { pub config: Config }
+pub struct App {
+    pub config: Config,
+    pub skills: mcp.skills.Catalog,
+}
+
+pub fn App.open(move config: Config) -> App needs { mcp.schema.Native } fails { jsonrpc.RpcError } {
+    let skills = media.skills.catalog(config)?
+    App { config, skills }
+}
 
 pub fn App.tools(app: App) -> Vec<mcp.Tool> {
     let tools: Vec<mcp.Tool> = []
@@ -17,8 +25,8 @@ impl mcp.Handler for App {
     fn call_tool(mut _app: Self, _name: str, _args: std.json.Value) -> mcp.CallToolResult fails { jsonrpc.RpcError } {
         fail jsonrpc.RpcError.internal_error("media tools require the effectful stdio runner")
     }
-    fn list_resources(_app: Self) -> Vec<mcp.Resource> { [] }
-    fn read_resource(mut _app: Self, _uri: str) -> mcp.ReadResourceResult fails { jsonrpc.RpcError } { fail jsonrpc.RpcError.invalid_params("Unknown resource") }
+    fn list_resources(app: Self) -> Vec<mcp.Resource> { media.skills.resources(app.skills) }
+    fn read_resource(mut app: Self, uri: str) -> mcp.ReadResourceResult fails { jsonrpc.RpcError } { app.skills.read_typed(uri)? }
     fn list_prompts(_app: Self) -> Vec<mcp.Prompt> { [] }
     fn get_prompt(mut _app: Self, _name: str, _args: std.json.Value) -> mcp.GetPromptResult fails { jsonrpc.RpcError } { fail jsonrpc.RpcError.invalid_params("Unknown prompt") }
 }
@@ -26,6 +34,13 @@ impl mcp.Handler for App {
 pub fn App.run(app: App, context: mcp.RequestContext) -> mcp.OperationResult
     needs { http.Client, std.tasks.Tasks, std.sys.Fs, std.sys.Env, std.sys.Clock, mcp.stdio.Native, media.runtime.Control }
     fails { std.sys.IoError, jsonrpc.RpcError } {
+    if context.method == "resources/read" {
+        let params = mcp.decode_context<mcp.ReadResourceParams>(context)?
+        return .Resource(app.skills.read_typed(params.uri)?)
+    }
+    if context.method == "skills/list" || context.method == "skills/get" || context.method == "resources/directory/read" {
+        return .Extension(app.skills.handle(context, 100)?)
+    }
     let params = mcp.decode_context<mcp.CallToolParams>(context)?
     let args = params.arguments.clone().unwrap_or(mcp.empty_object())
     let text = match params.name {

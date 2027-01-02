@@ -27,11 +27,35 @@ schemas when it lists the tools. Image, SVG, and speech tools save results to
 local files and return their absolute paths as JSON; `transcribe_audio`
 returns the transcript itself as JSON.
 
+## Skills
+
+For clients that support the MCP Skills extension
+(`io.modelcontextprotocol/skills`), the server publishes one skill for each
+configured tool family. A skill appears only when its matching tool family is
+registered, so `skills/list` always matches `tools/list`:
+
+| Skill | Exposed when | Covers |
+| --- | --- | --- |
+| `image-generation` | `IMAGE_MODEL` is set | `generate_image`, `edit_image` |
+| `image-to-svg` | `SVG_MODEL` is set | `image_to_svg` |
+| `speech-generation` | `TTS_MODEL` is set | `generate_speech` |
+| `audio-transcription` | `STT_MODEL` is set | `transcribe_audio` |
+
+Each skill is served as `skill://media-mcp/<name>/SKILL.md` with a complete
+manifest and YAML frontmatter (`name`, `description`), plus concise guidance on
+arguments, result shapes, and follow-up workflows. The server advertises
+`resources` support so modern clients can call `skills/list`, `skills/get`,
+`resources/read`, and `resources/directory/read` (with `directoryRead: true`).
+Legacy clients that do not implement the extension can still discover the
+same `SKILL.md` files through standard `resources/list` and `resources/read`.
+Reading a skill does not activate tools or grant extra permissions.
+
 ## Install
 
-Requires **Blood 0.0.24** and Clang 16+. Supported hosts
-are macOS arm64 (macOS 15+) and Linux x86-64/arm64. Install Blood from its
-[verified release archives](https://github.com/anomalyco/blood/releases/tag/v0.0.24)
+Requires **Blood 0.0.30** and Clang 16+ on x86-64, or Clang 18+ (Apple
+Clang 17+ on macOS) on arm64. Supported hosts are macOS arm64 (macOS 15+) and
+Linux x86-64/arm64. Install Blood from its
+[verified release archives](https://github.com/anomalyco/blood/releases/tag/v0.0.30)
 or its official installer, then build from a clone:
 
 ```sh
@@ -46,7 +70,10 @@ name `media-mcp`. It is a native executable and does not require the Blood
 compiler at runtime. HTTP/HTTPS, redirects, image
 processing, and protocol handling all run in Blood using its built-in packages.
 There is no runtime dependency on curl or any other HTTP command-line tool.
-The SDK commit and package contents are pinned in `package.lock`.
+The MCP SDK is vendored at `vendor/blood-mcp-sdk` from commit `ecac420` with
+the single Blood 0.0.29 YAML compatibility edit documented in its `ORIGIN.md`.
+Blood package contents are pinned in `package.lock`, and the toolchain in
+`workspace.blood`.
 
 ## Configure
 
@@ -76,7 +103,10 @@ The server speaks MCP over stdio. Existing initialization-based clients
 (2024-11-05, 2025-03-26, 2025-06-18) are supported through a narrow handshake
 bridge. New clients can use the SDK's stateless 2026-07-28 protocol with
 per-request metadata and `server/discover`. Tool schemas and dispatch use the
-SDK in both modes. Example client configuration:
+SDK in both modes. Modern discovery advertises tools, resources, and the
+`io.modelcontextprotocol/skills` extension; legacy initialization advertises
+tools and resources, with each skill's `SKILL.md` exposed as a resource.
+Example client configuration:
 
 ```json
 {
@@ -105,6 +135,9 @@ coding agent ships in [.pi/mcp.json](.pi/mcp.json).
   give your MCP client a generous request timeout (the Pi config uses 900s).
 - **Cancellation** stops the server waiting on the upstream API, but the
   backend may still finish the request.
+- Skills are built in memory at startup from the same configuration as the
+  tools; no skill files are read from the host, and changing environment
+  variables requires restarting the server.
 - `~` in `output_path` and source paths is expanded to `$HOME`.
 - Without `output_path`, files land in the system temp directory with a
   timestamp-based name and an extension matching the media format.

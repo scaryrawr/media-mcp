@@ -1,0 +1,63 @@
+namespace media.skills
+
+test "skill catalog follows configured tool families" {
+    provide { mcp.schema.Native.Pure } {
+        let empty = catalog(media.Config {})?
+        assert(empty.list().is_empty())
+        assert(resources(empty).is_empty())
+
+        let image = catalog(media.Config { image_model: .Some("image") })?
+        let image_skills = image.list()
+        assert(image_skills.len() == 1)
+        assert(image_skills[0].uri == "skill://media-mcp/image-generation/SKILL.md")
+        assert(media.json.text(image_skills[0].frontmatter, "name") == .Some("image-generation"))
+        let image_text = image.read(image_skills[0].uri)?.encode()
+        assert(image_text.contains("generate_image"))
+        assert(image_text.contains("edit_image"))
+        let image_resources = resources(image)
+        assert(image_resources.len() == 1)
+        assert(image_resources[0].uri == image_skills[0].uri)
+        assert(!image_resources[0].description.is_empty())
+
+        let speech = catalog(media.Config { tts_model: .Some("tts") })?
+        let speech_skills = speech.list()
+        assert(speech_skills.len() == 1)
+        assert(speech_skills[0].uri == "skill://media-mcp/speech-generation/SKILL.md")
+        assert(speech.read(speech_skills[0].uri)?.encode().contains("generate_speech"))
+
+        let audio = catalog(media.Config { stt_model: .Some("stt") })?
+        let audio_skills = audio.list()
+        assert(audio_skills.len() == 1)
+        assert(audio_skills[0].uri == "skill://media-mcp/audio-transcription/SKILL.md")
+        assert(audio.read(audio_skills[0].uri)?.encode().contains("transcribe_audio"))
+
+        let svg = catalog(media.Config { svg_model: .Some("svg") })?
+        let svg_skills = svg.list()
+        assert(svg_skills.len() == 1)
+        assert(svg_skills[0].uri == "skill://media-mcp/image-to-svg/SKILL.md")
+        assert(svg.read(svg_skills[0].uri)?.encode().contains("image_to_svg"))
+    }
+}
+
+test "all configured families register complete deterministic skills" {
+    provide { mcp.schema.Native.Pure } {
+        let skills = catalog(media.Config { image_model: .Some("image"), tts_model: .Some("tts"), stt_model: .Some("stt"), svg_model: .Some("svg") })?
+        let entries = skills.list()
+        assert(entries.len() == 4)
+        assert(entries[0].uri == "skill://media-mcp/audio-transcription/SKILL.md")
+        assert(entries[1].uri == "skill://media-mcp/image-generation/SKILL.md")
+        assert(entries[2].uri == "skill://media-mcp/image-to-svg/SKILL.md")
+        assert(entries[3].uri == "skill://media-mcp/speech-generation/SKILL.md")
+        for entry in entries {
+            let read = skills.read_typed(entry.uri)?
+            assert(read.contents.len() == 1)
+            assert(mcp.ResourceContents.as_text(read.contents[0]) is .Some(_))
+        }
+        let listed = resources(skills)
+        assert(listed.len() == 4)
+        assert(listed[0].name == "audio-transcription")
+        assert(listed[1].name == "image-generation")
+        assert(listed[2].name == "image-to-svg")
+        assert(listed[3].name == "speech-generation")
+    }
+}

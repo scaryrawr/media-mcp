@@ -1,0 +1,22 @@
+namespace media.skills
+
+/// Build the served skill catalog from the configured tool families.
+pub fn catalog(config: media.Config) -> mcp.skills.Catalog needs { mcp.schema.Native } fails { jsonrpc.RpcError } {
+    let catalog = mcp.skills.Catalog.new()
+    if config.stt_model.is_some() { let _ = catalog.register("skill://media-mcp/audio-transcription", [media.stt.skill()])? }
+    if config.image_model.is_some() { let _ = catalog.register("skill://media-mcp/image-generation", [media.images.skill()])? }
+    if config.svg_model.is_some() { let _ = catalog.register("skill://media-mcp/image-to-svg", [media.svg.skill()])? }
+    if config.tts_model.is_some() { let _ = catalog.register("skill://media-mcp/speech-generation", [media.tts.skill()])? }
+    catalog
+}
+
+/// List each registered skill's SKILL.md as a standard MCP resource.
+pub fn resources(catalog: mcp.skills.Catalog) -> Vec<mcp.Resource> {
+    let resources: Vec<mcp.Resource> = []
+    for skill in catalog.list() {
+        let name = media.json.text(skill.frontmatter, "name") ?? ""
+        let description = media.json.text(skill.frontmatter, "description") ?? ""
+        resources.push(mcp.Resource { uri: skill.uri.clone(), name, description, mime_type: "text/markdown" })
+    }
+    resources
+}

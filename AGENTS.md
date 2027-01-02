@@ -2,10 +2,15 @@
 
 `media-mcp` is a native Blood MCP stdio server using
 `scaryrawr/blood-mcp-sdk`. The implementation lives in `blood/`, with pinned
-dependencies in `package.blood` and `package.lock`. Build with
-`blood build -o build/media-mcp` (Blood 0.0.24, Clang 16+). Runtime HTTP/HTTPS
-uses Blood's native `http` package, with no subprocesses or HTTP CLI dependencies.
-Local client wiring lives in `.mcp.json` and `.pi/mcp.json`.
+dependencies in `package.blood` and `package.lock`. The SDK is vendored at
+`vendor/blood-mcp-sdk` as a workspace member because path dependencies must be
+workspace members and the upstream commit needs one Blood 0.0.29 YAML API
+compatibility edit (see its `ORIGIN.md`). Build with
+`blood build -o build/media-mcp` (Blood 0.0.30, pinned in `workspace.blood`;
+Clang 16+ on x86-64, Clang 18+/Apple Clang 17+ on arm64). Runtime HTTP/HTTPS
+uses Blood's native `http` package with the pure-Blood `tls.Unaudited` layer,
+with no subprocesses or HTTP CLI dependencies. Local client wiring lives in
+`.mcp.json` and `.pi/mcp.json`.
 
 ## Configuration
 
@@ -25,10 +30,18 @@ Local client wiring lives in `.mcp.json` and `.pi/mcp.json`.
 
 - `blood/server.blood`: conditional catalog composition and effectful SDK
   dispatch. `image.blood`, `tts.blood`, `stt.blood`, and `svg.blood` own each
-  family, its request schema, validation, backend payloads, and results.
+  family, its request schema, validation, backend payloads, results, and its
+  `SKILL.md` content via `skill()`. `blood/skills.blood` builds the conditional
+  MCP Skills catalog from configured families and lists each `SKILL.md` as a
+  standard resource. A skill exists only when its matching tool family is
+  registered. The server enables the `io.modelcontextprotocol/skills` extension
+  with `directoryRead: true` and serves `skills/list`, `skills/get`,
+  `resources/read` (including skill files), and `resources/directory/read`.
+  The legacy bridge advertises `resources` in addition to `tools` so older
+  clients can discover and read the same `SKILL.md` resources.
 - `blood/transport.blood`: native `http.Client` requests, multipart
-  construction, and binary/JSON responses. `main.blood` wires the HTTP reactor
-  and redirect middleware, allowing local HTTP/private IPs and
+  construction, and binary/JSON responses. `main.blood` wires the HTTP reactor,
+  `tls.Unaudited`, and redirect middleware, allowing local HTTP/private IPs and
   certificate-checked HTTPS. Response cap: 256 MiB. Deliberately no
   connect/header/body/total request timeout: local generation can take a long
   time and callers bound it.
@@ -77,11 +90,14 @@ Two local mechanisms rerun the check/lint gates:
 
 ## Tests
 
-- `blood test` is hermetic. Sibling `*_tests.blood` files cover registration,
-  schemas, request/response parsing, file naming, SVG preparation/validation,
-  and cancellation state.
+- `blood test` is hermetic and, as a workspace command, also runs the vendored
+  SDK's tests. Sibling `*_tests.blood` files cover registration, schemas,
+  request/response parsing, file naming, SVG preparation/validation,
+  cancellation state, and conditional skills catalogs/manifests.
 - `tests/e2e.py` preserves the original 11 executable tool-registration
-  contracts and the same legacy MCP handshake. Each test spawns the built
+  contracts and the same legacy MCP handshake, and also checks modern
+  `skills/list`, manifests, reads, directories, client extension capability
+  requirements, and legacy resource discovery. Each test spawns the built
   binary with cleared environment and isolated working directory, so a stray
   `.env` cannot leak configuration. Port 9 is used for an unreachable backend;
   the tests never call a media API. Preserve these requests and expected tools

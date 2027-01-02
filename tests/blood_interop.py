@@ -11,7 +11,6 @@ import email.parser
 import email.policy
 import http.server
 import json
-from pathlib import Path
 import queue
 import struct
 import subprocess
@@ -19,6 +18,7 @@ import tempfile
 import threading
 import unittest
 import zlib
+from pathlib import Path
 
 
 def png(width=2, height=1):
@@ -116,8 +116,9 @@ class Backend(http.server.BaseHTTPRequestHandler):
 
 
 class Session:
-    def __init__(self, cwd, env=None, modern=False, binary=None):
+    def __init__(self, cwd, env=None, modern=False, binary=None, capabilities=None):
         self.modern = modern
+        self.capabilities = capabilities
         self.process = subprocess.Popen([str(binary or SERVER)], cwd=cwd, env={"PATH": "", **(env or {})},
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.messages = queue.Queue()
@@ -127,7 +128,7 @@ class Session:
             try:
                 for line in self.process.stdout:
                     self.messages.put(json.loads(line))
-            except Exception as error:
+            except (OSError, ValueError) as error:
                 self.messages.put(error)
             self.messages.put(EOFError("server closed stdout"))
 
@@ -142,7 +143,10 @@ class Session:
         if params is not None:
             message["params"] = dict(params)
             if self.modern:
-                message["params"]["_meta"] = META
+                meta = dict(META)
+                if self.capabilities is not None:
+                    meta["io.modelcontextprotocol/clientCapabilities"] = self.capabilities
+                message["params"]["_meta"] = meta
         self.process.stdin.write(json.dumps(message, ensure_ascii=False).encode() + b"\n")
         self.process.stdin.flush()
         return message.get("id")
@@ -373,7 +377,7 @@ class Interop(unittest.TestCase):
                  (b"x" * (1_048_576 + 1) + b"\n", 1)]
         for data, status in cases:
             with self.subTest(size=len(data)):
-                result = subprocess.run([str(SERVER)], input=data, capture_output=True, env=env, cwd=self.cwd, timeout=3)
+                result = subprocess.run([str(SERVER)], check=False, input=data, capture_output=True, env=env, cwd=self.cwd, timeout=3)
                 self.assertEqual(result.returncode, status, result.stderr.decode())
                 self.assertEqual(result.stdout, b"")
 
