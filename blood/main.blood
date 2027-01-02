@@ -1,18 +1,20 @@
 namespace media
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, http.DnsLookup,
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, http.DnsLookup, tls.Unaudited,
         http.Client.Reactor(http.ClientReactorConfig { allow_http: true, allow_private_ips: true }),
         http.Client.Redirects(http.RedirectConfig {}), mcp.schema.Native.Pure, mcp.stdio.Native.System } {
         try {
-            let app = App { config: Config.load()? }
-            let server = mcp.Server.new(mcp.Implementation { name: "media-mcp", version: "0.2.0" }, mcp.Features { tools: true }, move app)
+            let app = App.open(Config.load()?)?
+            let server = mcp.Server.new(mcp.Implementation { name: "media-mcp", version: "0.2.0" }, mcp.Features { tools: true, resources: true }, move app)
+            server.enable_extension(mcp.skills.ID, std.json.Value.parse(r#"{"directoryRead":true}"#) ?? mcp.empty_object())?
             media.runtime.serve(mut server)?
             0
         } catch {
             config.Error { .. } => { std.sys.Stdio.eprintln("could not load media configuration"); 1 },
             std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("media stdio I/O failed: $path"); 1 },
             mcp.stdio.Error { message } => { std.sys.Stdio.eprintln(message); 1 },
+            jsonrpc.RpcError { message, .. } => { std.sys.Stdio.eprintln(message); 1 },
         }
     }
 }

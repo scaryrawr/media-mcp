@@ -46,7 +46,8 @@ pub fn Bridge.output(mut bridge: Bridge, line: str) -> str {
             let pending = bridge.pending.remove(i) ?? Pending { id: "", version: "" }
             if payload.get_view("error").is_some() { return line.clone() }
             let result = if pending.ping { mcp.empty_object() } else {
-                media.json.object([("protocolVersion", .Str(pending.version)), ("capabilities", media.json.object([("tools", mcp.empty_object())])),
+                media.json.object([("protocolVersion", .Str(pending.version)),
+                    ("capabilities", media.json.object([("tools", mcp.empty_object()), ("resources", mcp.empty_object())])),
                     ("serverInfo", media.json.object([("name", .Str("media-mcp")), ("version", .Str("0.2.0"))]))])
             }
             return media.json.object([("jsonrpc", .Str("2.0")), ("id", media.json.field(payload, "id")), ("result", result)]).encode()

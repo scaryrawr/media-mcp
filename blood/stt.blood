@@ -8,6 +8,43 @@ pub fn tools() -> Vec<mcp.Tool> {
         r#"{"type":"object","properties":{"audio_path":{"type":"string","description":"Local audio or video path; ~ expands to HOME."},"language":{"type":["string","null"],"description":"Language hint such as en; omit for detection."},"prompt":{"type":["string","null"],"description":"Vocabulary, names or style to bias recognition."}},"required":["audio_path"]}"#)]
 }
 
+pub fn skill() -> mcp.skills.File {
+    mcp.skills.File.text("SKILL.md", """
+        ---
+        name: audio-transcription
+        description: Transcribe a local audio or video file to text with transcribe_audio. Returns JSON with the transcript, detected language, duration, and optional timed or speaker-attributed segments.
+        ---
+        # Audio transcription
+
+        Call `transcribe_audio` to transcribe a local audio or video file. Audio is extracted from video by the backend.
+
+        ## Arguments
+
+        - `audio_path` (required): local audio or video file path; `~` expands to the home directory.
+        - `language` (optional): language hint such as `en`; omit to let the backend detect it.
+        - `prompt` (optional): vocabulary, names, or style hints to bias recognition.
+
+        Example arguments:
+        ```json
+        {"audio_path": "/absolute/path/to/recording.m4a", "language": "en"}
+        ```
+
+        ## Result
+
+        Returns JSON text directly (not a file path):
+
+        - `text`: full transcript
+        - `language`: detected language or null
+        - `duration_seconds`: duration or null
+        - `segments` (optional): present when the model reports timed or speaker-attributed spans. Each segment has `text`, optional `start_seconds` and `end_seconds`, and optional `speaker`.
+
+        ## Notes
+
+        - Check that `audio_path` exists and is a file before calling; missing or unreadable paths fail without contacting the backend.
+        - Transcription may take time for long recordings; wait for the response rather than retrying.
+        """)
+}
+
 pub fn transcript(payload: std.json.Value) -> str fails { jsonrpc.RpcError } {
     let text = media.json.text(payload, "text")
     let raw_segments = media.json.field(payload, "segments")

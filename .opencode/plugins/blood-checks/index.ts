@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process"
 import { createHash } from "node:crypto"
-import { existsSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 
 import { Plugin } from "@opencode/plugin"
@@ -27,12 +27,30 @@ const hashID = (sessionID: string, kind: string) =>
 const handbackIDs = (sessionID: string) =>
   Array.from({ length: MAX_HANDBACKS }, (_, index) => hashID(sessionID, `handback-${index + 1}`))
 
+function pinnedToolchain(root: string): string | undefined {
+  for (const manifest of ["package.blood", "workspace.blood"]) {
+    try {
+      const source = readFileSync(join(root, manifest), "utf8")
+      const match = /^\s*toolchain:\s*"([^"]+)"/m.exec(source)
+
+      if (match?.[1]) return match[1]
+    } catch {
+      continue
+    }
+  }
+
+  return undefined
+}
+
 function runBlood(args: readonly string[], cwd: string) {
+  const pinned = pinnedToolchain(cwd)
+  const env = pinned && !process.env.BLOOD_TOOLCHAIN ? { ...process.env, BLOOD_TOOLCHAIN: pinned } : process.env
+
   return new Promise<{ failed: boolean; output: string }>((resolve) => {
     execFile(
       "blood",
       [...args],
-      { cwd, timeout: CHECK_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024 },
+      { cwd, env, timeout: CHECK_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024 },
       (error, stdout, stderr) => {
         const output = [stdout, stderr].filter(Boolean).join("\n").trim() || error?.message || ""
 

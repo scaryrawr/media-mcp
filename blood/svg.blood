@@ -8,6 +8,40 @@ pub fn tools() -> Vec<mcp.Tool> {
         r#"{"type":"object","properties":{"image_path":{"type":"string","description":"Local source image path; source is never modified."},"temperature":{"type":["number","null"],"minimum":0,"maximum":2,"description":"Omit for greedy output; use 0-0.3 for exact details, 0.5-0.8 for photos."},"output_path":{"type":["string","null"]}},"required":["image_path"]}"#)]
 }
 
+pub fn skill() -> mcp.skills.File {
+    mcp.skills.File.text("SKILL.md", """
+        ---
+        name: image-to-svg
+        description: Trace a local raster image into validated, editable SVG using image_to_svg. Best for icons, logos, diagrams, charts, and simple illustrations; returns the absolute path of the saved SVG.
+        ---
+        # Image to SVG
+
+        Call `image_to_svg` to convert a local image file into SVG markup saved to a local file. The model receives a prepared square canvas and the resulting SVG is validated for well-formed XML before it is saved.
+
+        ## Arguments
+
+        - `image_path` (required): local path to a raster image. The source file is never modified. Local paths may start with `~`.
+        - `temperature` (optional): 0–2. Omit for greedy output (0). Use 0–0.3 for exact details such as logos, diagrams, and icons; 0.5–0.8 can help with photographs.
+        - `output_path` (optional): local destination for the `.svg` file. Defaults to temporary storage.
+
+        Example arguments:
+        ```json
+        {"image_path": "/absolute/path/to/logo.png", "temperature": 0}
+        ```
+
+        ## Result
+
+        Returns JSON text: `{"provider": "openai", "temperature": <value or null>, "svg": "/absolute/path/out.svg"}`. `temperature` is the supplied value, or null when omitted. Use the `svg` path from the result; do not invent it. Read that file to inspect or edit the generated markup.
+
+        ## Notes
+
+        - Supported input formats: PNG, JPEG, WebP, GIF, BMP, QOI, PPM, TGA 2.0 (with standard footer), and TIFF 6.0 (first page; not BigTIFF or tiled).
+        - Good fits: icons, logos, diagrams, charts, and line art. Complex photographs may lose detail.
+        - The call can be slow; wait for the result rather than retrying immediately.
+        - If the source does not exist or is not decodable, the call fails without writing an output file.
+        """)
+}
+
 pub fn prepare(bytes: [u8]) -> Vec<u8> fails { jsonrpc.RpcError } {
     let source = image.decode(bytes, image.Caps.default()) catch {
         _ => fail jsonrpc.RpcError.invalid_params("could not decode source image"),

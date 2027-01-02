@@ -20,8 +20,56 @@ pub struct Edit {
 pub fn tools() -> Vec<mcp.Tool> {
     [media.json.tool("generate_image", "Generate images from a text prompt. Saves local files and returns their absolute paths; use edit_image to modify existing images.",
         r#"{"type":"object","properties":{"prompt":{"type":"string","description":"Subject, setting, style and mood."},"size":{"type":["string","null"],"description":"WIDTHxHEIGHT; defaults to 1024x1024."},"n":{"type":["integer","null"],"minimum":1,"maximum":4,"description":"Number of images, defaults to 1."},"output_path":{"type":["string","null"],"description":"Local output path; defaults to temporary storage. Multiple outputs get _1, _2 suffixes."}},"required":["prompt"]}"#),
-     media.json.tool("edit_image", "Edit one or more local images with a text prompt. Sources are never modified. Returns absolute paths to the edited images.",
-        r#"{"type":"object","properties":{"prompt":{"type":"string","description":"Editing instructions; explicitly preserve important details."},"images":{"type":"array","minItems":1,"items":{"type":"string"},"description":"Local source image paths."},"size":{"type":["string","null"],"description":"WIDTHxHEIGHT; omit to keep source dimensions."},"n":{"type":["integer","null"],"minimum":1,"maximum":4},"output_path":{"type":["string","null"]}},"required":["prompt","images"]}"#)]
+     media.json.tool("edit_image", "Edit one or more local images with a text prompt. Sources are left untouched unless output_path overwrites one. Returns absolute paths to the edited images.",
+        r#"{"type":"object","properties":{"prompt":{"type":"string","description":"Editing instructions; explicitly preserve important details."},"images":{"type":"array","minItems":1,"items":{"type":"string"},"description":"Local source image paths."},"size":{"type":["string","null"],"description":"WIDTHxHEIGHT; omit to keep source dimensions."},"n":{"type":["integer","null"],"minimum":1,"maximum":4},"output_path":{"type":["string","null"],"description":"Local output path; do not point at a source unless you intend to overwrite it."}},"required":["prompt","images"]}"#)]
+}
+
+pub fn skill() -> mcp.skills.File {
+    mcp.skills.File.text("SKILL.md", """
+        ---
+        name: image-generation
+        description: Create new raster images from a text prompt with generate_image, or modify local image files with edit_image. Use for photos, illustrations, icons, textures, and visual edits; results are saved as local files and returned as absolute paths.
+        ---
+        # Image generation and editing
+
+        Two tools are available. Both return JSON text containing a `provider`, a `size`, and an `images` array of absolute local file paths.
+
+        ## generate_image — create new images
+
+        Arguments:
+        - `prompt` (required): subject, setting, style, and mood. Be specific.
+        - `size` (optional): `WIDTHxHEIGHT`, default `1024x1024`.
+        - `n` (optional): number of images, 1–4, default 1.
+        - `output_path` (optional): local destination. With `n` greater than 1, files get `_1`, `_2`, ... suffixes before the extension. Defaults to the system temp directory.
+
+        Example arguments:
+        ```json
+        {"prompt": "a red fox sitting in snow, soft morning light, photograph", "size": "1024x1024", "n": 1}
+        ```
+
+        ## edit_image — modify existing local images
+
+        Arguments:
+        - `prompt` (required): editing instructions. Say explicitly what to keep unchanged.
+        - `images` (required): non-empty array of local source image paths (not URLs, not raw image bytes). The array is named `images`, not `image`.
+        - `size` (optional): `WIDTHxHEIGHT`; omit to keep source dimensions.
+        - `n` (optional): 1–4, default 1.
+        - `output_path` (optional): same suffix behavior as `generate_image`.
+
+        Example arguments:
+        ```json
+        {"prompt": "change the background to a blue studio backdrop; keep the subject unchanged", "images": ["/absolute/path/to/source.png"]}
+        ```
+
+        ## Working rules
+
+        - Pass paths returned by `generate_image` or paths that already exist on disk. Outputs are new files; source files are left untouched unless you deliberately choose an `output_path` that overwrites one.
+        - Parse the tool's JSON text result and use the exact absolute paths in `images`. Never invent output paths.
+        - Generation is slow: calls may take minutes. Wait for the result instead of retrying immediately.
+        - To create an image and then modify it, call `generate_image`, then pass one returned path in `edit_image`'s `images` array.
+        - To turn an image into editable vector markup, use `image_to_svg` when that tool is available.
+        - Paths may start with `~` for the home directory.
+        """)
 }
 
 pub fn count(requested: Option<u64>) -> u64 fails { jsonrpc.RpcError } {

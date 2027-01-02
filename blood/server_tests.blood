@@ -1,7 +1,7 @@
 namespace media
 
 test "tool families are conditional and deterministic" {
-    let app = App { config: Config {} }
+    let app = App { config: Config {}, skills: mcp.skills.Catalog.new() }
     assert(app.tools().is_empty())
     app.config.image_model = .Some("image")
     assert(app.tools().len() == 2)
@@ -16,7 +16,27 @@ test "tool families are conditional and deterministic" {
 
 test "all advertised schemas validate" {
     provide { mcp.schema.Native.Pure } {
-        let app = App { config: Config { image_model: .Some("image"), tts_model: .Some("tts"), stt_model: .Some("stt"), svg_model: .Some("svg") } }
+        let app = App { config: Config { image_model: .Some("image"), tts_model: .Some("tts"), stt_model: .Some("stt"), svg_model: .Some("svg") }, skills: mcp.skills.Catalog.new() }
         for tool in app.tools() { mcp.schema.check(tool.input_schema)? }
+    }
+}
+
+test "open app registers skills only for configured tool families" {
+    provide { mcp.schema.Native.Pure } {
+        let empty = App.open(Config {})?
+        assert(empty.skills.list().is_empty())
+        assert(media.skills.resources(empty.skills).is_empty())
+        let app = App.open(Config { image_model: .Some("image"), tts_model: .Some("tts"), stt_model: .Some("stt"), svg_model: .Some("svg") })?
+        assert(app.tools().len() == 5)
+        let skills = app.skills.list()
+        assert(skills.len() == 4)
+        assert(skills[0].uri == "skill://media-mcp/audio-transcription/SKILL.md")
+        assert(skills[1].uri == "skill://media-mcp/image-generation/SKILL.md")
+        assert(skills[2].uri == "skill://media-mcp/image-to-svg/SKILL.md")
+        assert(skills[3].uri == "skill://media-mcp/speech-generation/SKILL.md")
+        let resources = media.skills.resources(app.skills)
+        assert(resources.len() == 4)
+        assert(resources[0].uri == skills[0].uri)
+        assert(resources[0].mime_type == "text/markdown")
     }
 }
