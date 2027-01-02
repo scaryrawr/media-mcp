@@ -35,7 +35,9 @@ test "skill catalog follows configured tool families" {
         let svg_skills = svg.list()
         assert(svg_skills.len() == 1)
         assert(svg_skills[0].uri == "skill://media-mcp/image-to-svg/SKILL.md")
-        assert(svg.read(svg_skills[0].uri)?.encode().contains("image_to_svg"))
+        let svg_text = svg.read(svg_skills[0].uri)?.encode()
+        assert(svg_text.contains("image_to_svg"))
+        assert(svg_text.contains("TIFF 6.0"))
     }
 }
 

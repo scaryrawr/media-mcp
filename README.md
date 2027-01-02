@@ -148,14 +148,18 @@ coding agent ships in [.pi/mcp.json](.pi/mcp.json).
 - HTTP uses Blood's native reactor with no connect/header/body/total request
   deadline. Responses are bounded to 256 MiB. Redirects strip credentials
   across origins and reject HTTPS-to-HTTP downgrades; HTTPS validates peer
-  certificates against the system trust roots. Local/private HTTP backends
+  certificates against the system trust roots using Blood's pure-Blood
+  `tls.Unaudited` layer. That TLS implementation is unaudited and not intended
+  for production or untrusted networks; use a trusted local proxy or an
+  audited TLS backend for exposed deployments. Local/private HTTP backends
   are allowed to preserve support for oMLX and other local servers.
 - SVG inputs are decoded in Blood, EXIF-oriented, flattened onto white,
   bicubic-resized, and centered on a gray 2048×2048 canvas. DTD declarations
   are rejected; generated SVG must have balanced, lexically valid XML tags
   and valid entity/character references. The native decoder supports PNG,
-  JPEG, WebP, GIF, BMP, QOI, and PPM (up to 32 million source pixels).
-  It does not decode TIFF; convert TIFF inputs first.
+  JPEG, WebP, GIF, BMP, QOI, PPM, TGA 2.0 with its footer, and TIFF 6.0
+  (first page; not BigTIFF or tiled), up to 32 million source pixels.
+  Footerless TGA and unsupported TIFF variants are rejected.
 - Blood, its TLS implementation, and the SDK are pre-alpha and not
   security-audited. Only configured
   local clients should access this server; its tools can read and write local

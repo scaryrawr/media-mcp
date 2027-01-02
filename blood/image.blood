@@ -20,8 +20,8 @@ pub struct Edit {
 pub fn tools() -> Vec<mcp.Tool> {
     [media.json.tool("generate_image", "Generate images from a text prompt. Saves local files and returns their absolute paths; use edit_image to modify existing images.",
         r#"{"type":"object","properties":{"prompt":{"type":"string","description":"Subject, setting, style and mood."},"size":{"type":["string","null"],"description":"WIDTHxHEIGHT; defaults to 1024x1024."},"n":{"type":["integer","null"],"minimum":1,"maximum":4,"description":"Number of images, defaults to 1."},"output_path":{"type":["string","null"],"description":"Local output path; defaults to temporary storage. Multiple outputs get _1, _2 suffixes."}},"required":["prompt"]}"#),
-     media.json.tool("edit_image", "Edit one or more local images with a text prompt. Sources are never modified. Returns absolute paths to the edited images.",
-        r#"{"type":"object","properties":{"prompt":{"type":"string","description":"Editing instructions; explicitly preserve important details."},"images":{"type":"array","minItems":1,"items":{"type":"string"},"description":"Local source image paths."},"size":{"type":["string","null"],"description":"WIDTHxHEIGHT; omit to keep source dimensions."},"n":{"type":["integer","null"],"minimum":1,"maximum":4},"output_path":{"type":["string","null"]}},"required":["prompt","images"]}"#)]
+     media.json.tool("edit_image", "Edit one or more local images with a text prompt. Sources are left untouched unless output_path overwrites one. Returns absolute paths to the edited images.",
+        r#"{"type":"object","properties":{"prompt":{"type":"string","description":"Editing instructions; explicitly preserve important details."},"images":{"type":"array","minItems":1,"items":{"type":"string"},"description":"Local source image paths."},"size":{"type":["string","null"],"description":"WIDTHxHEIGHT; omit to keep source dimensions."},"n":{"type":["integer","null"],"minimum":1,"maximum":4},"output_path":{"type":["string","null"],"description":"Local output path; do not point at a source unless you intend to overwrite it."}},"required":["prompt","images"]}"#)]
 }
 
 pub fn skill() -> mcp.skills.File {
@@ -63,7 +63,7 @@ pub fn skill() -> mcp.skills.File {
 
         ## Working rules
 
-        - Pass paths returned by `generate_image` or paths that already exist on disk. Source files are never modified; outputs are new files.
+        - Pass paths returned by `generate_image` or paths that already exist on disk. Outputs are new files; source files are left untouched unless you deliberately choose an `output_path` that overwrites one.
         - Parse the tool's JSON text result and use the exact absolute paths in `images`. Never invent output paths.
         - Generation is slow: calls may take minutes. Wait for the result instead of retrying immediately.
         - To create an image and then modify it, call `generate_image`, then pass one returned path in `edit_image`'s `images` array.

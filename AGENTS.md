@@ -8,8 +8,9 @@ workspace members and the upstream commit needs one Blood 0.0.29 YAML API
 compatibility edit (see its `ORIGIN.md`). Build with
 `blood build -o build/media-mcp` (Blood 0.0.30, pinned in `workspace.blood`;
 Clang 16+ on x86-64, Clang 18+/Apple Clang 17+ on arm64). Runtime HTTP/HTTPS
-uses Blood's native `http` package with the pure-Blood `tls.Unaudited` layer,
-with no subprocesses or HTTP CLI dependencies. Local client wiring lives in
+uses Blood's native `http` package with the pure-Blood `tls.Unaudited` layer
+(unaudited; not for production or untrusted networks), with no subprocesses or
+HTTP CLI dependencies. Local client wiring lives in
 `.mcp.json` and `.pi/mcp.json`.
 
 ## Configuration
@@ -41,10 +42,10 @@ with no subprocesses or HTTP CLI dependencies. Local client wiring lives in
   clients can discover and read the same `SKILL.md` resources.
 - `blood/transport.blood`: native `http.Client` requests, multipart
   construction, and binary/JSON responses. `main.blood` wires the HTTP reactor,
-  `tls.Unaudited`, and redirect middleware, allowing local HTTP/private IPs and
-  certificate-checked HTTPS. Response cap: 256 MiB. Deliberately no
-  connect/header/body/total request timeout: local generation can take a long
-  time and callers bound it.
+  `tls.Unaudited` (unaudited pure-Blood TLS; not production-grade), and redirect
+  middleware, allowing local HTTP/private IPs and certificate-checked HTTPS.
+  Response cap: 256 MiB. Deliberately no connect/header/body/total request
+  timeout: local generation can take a long time and callers bound it.
 - `blood/runtime.blood`: bounded concurrent input reader and cooperative
   cancellation. A cancelled call cancels the HTTP task scope, closes its
   socket, and suppresses its reply; the backend may still finish the work.
@@ -63,8 +64,9 @@ with no subprocesses or HTTP CLI dependencies. Local client wiring lives in
 - SVG tracing posts chat completion JSON to `/chat/completions`, using the
   fixed `<image> SVG:` prompt and a base64 image. Prepare it with EXIF
   orientation, alpha on white, bicubic resize, and a gray 2048-square canvas.
-  Extract the first complete SVG and validate before saving it. TIFF is not
-  supported by the native image decoder.
+  Extract the first complete SVG and validate before saving it. The native
+  image decoder supports PNG, JPEG, WebP, GIF, BMP, QOI, PPM, TGA 2.0 with its
+  footer, and TIFF 6.0 first IFD (not BigTIFF or tiled).
 
 ## Checks
 

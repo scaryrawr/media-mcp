@@ -31,11 +31,11 @@ pub fn skill() -> mcp.skills.File {
 
         ## Result
 
-        Returns JSON text: `{"provider": "openai", "temperature": ..., "svg": "/absolute/path/out.svg"}`. Use the `svg` path from the result; do not invent it. Read that file to inspect or edit the generated markup.
+        Returns JSON text: `{"provider": "openai", "temperature": <value or null>, "svg": "/absolute/path/out.svg"}`. `temperature` is the supplied value, or null when omitted. Use the `svg` path from the result; do not invent it. Read that file to inspect or edit the generated markup.
 
         ## Notes
 
-        - Supported input formats: PNG, JPEG, WebP, GIF, BMP, QOI, and PPM. TIFF is not supported; convert it first.
+        - Supported input formats: PNG, JPEG, WebP, GIF, BMP, QOI, PPM, TGA 2.0 (with standard footer), and TIFF 6.0 (first page; not BigTIFF or tiled).
         - Good fits: icons, logos, diagrams, charts, and line art. Complex photographs may lose detail.
         - The call can be slow; wait for the result rather than retrying immediately.
         - If the source does not exist or is not decodable, the call fails without writing an output file.

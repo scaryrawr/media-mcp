@@ -12,6 +12,7 @@ import email.policy
 import http.server
 import json
 import queue
+import ssl
 import struct
 import subprocess
 import tempfile
@@ -31,8 +32,61 @@ def png(width=2, height=1):
 
 PNG = png()
 AUDIO = b"RIFF\x00\x00\x00\x00WAVE\x00\xff"
+SELF_SIGNED_CERT = """-----BEGIN CERTIFICATE-----
+MIIC+zCCAeOgAwIBAgIUR9n06vvhLuSK2nmC9zJfSGGALvgwDQYJKoZIhvcNAQEL
+BQAwFDESMBAGA1UEAwwJMTI3LjAuMC4xMCAXDTI3MDEwMjE1Mzg0M1oYDzIxMjYx
+MjA5MTUzODQzWjAUMRIwEAYDVQQDDAkxMjcuMC4wLjEwggEiMA0GCSqGSIb3DQEB
+AQUAA4IBDwAwggEKAoIBAQC9ZA9bgIr9KsjNa7g2q7iSBMyEPh3wCuq3moGGHOfT
+boZzn7Ga2eoWGPc9elnf9y7oq5W9ycA28ubdJ5FR1M/FkkJNEVdficRxqlwIf1d9
+2aaxlEMFHrRcxECUXUvsssTqLGvGKog5AcdMsXt9/pqkAMT/Yjhoz4hQ778+H6MG
+fm1L+OHa83qlvGSBMxSpKo/ug7V90c5yqQiaGcCX7GhNcZc5EkQ91b7mGOjPJLlA
+MqKFbKfiIrbIJUZ8V8+3G4GiZBK28lhzp2BuT7HsySpOLI0gVJsN7aiLvmTQee3y
+EsZ9uhaLIfnSkx0TmUE2uKLFt7RHtnuKbL2hZXDwWwoHAgMBAAGjQzBBMB0GA1Ud
+DgQWBBQ5HKjo2Gz8dLYEG9diV92GxhHDkjAPBgNVHRMBAf8EBTADAQH/MA8GA1Ud
+EQQIMAaHBH8AAAEwDQYJKoZIhvcNAQELBQADggEBAHQegLW9zsxHnAqz9Gk10cIX
+uypFZfOLMFdkMm5QYLrSODJQKWKXk8IhzbuGrDnbgU4ZtaxhrjmVVN3CslDG8sHe
+reerTKXoLL+hygiQfbOAsYSawSqE+YGYyt75YU4vGpJdJhHGWyYXaUAiGlXThQ0y
+qdEWYz/3swMnUAORXysYai8KEZ3vSMQO9tcQNsl6sAuM/iJMdOAWHkubELnn/pPB
+g9gpVILMzEkmov26BO9AmZBGampAGZmKzVFzdY7/63SH/nmclpLSeyFhDx+La0Va
+o/lxfwTgjAqtKicLAgR/5AUoP9gg8xwb6k6KZhCbdSosKfo35FJH8p7Z8O01feg=
+-----END CERTIFICATE-----
+"""
+SELF_SIGNED_KEY = """-----BEGIN PRIVATE KEY-----
+MIIEvwIBADANBgkqhkiG9w0BAQEFAASCBKkwggSlAgEAAoIBAQC9ZA9bgIr9KsjN
+a7g2q7iSBMyEPh3wCuq3moGGHOfTboZzn7Ga2eoWGPc9elnf9y7oq5W9ycA28ubd
+J5FR1M/FkkJNEVdficRxqlwIf1d92aaxlEMFHrRcxECUXUvsssTqLGvGKog5AcdM
+sXt9/pqkAMT/Yjhoz4hQ778+H6MGfm1L+OHa83qlvGSBMxSpKo/ug7V90c5yqQia
+GcCX7GhNcZc5EkQ91b7mGOjPJLlAMqKFbKfiIrbIJUZ8V8+3G4GiZBK28lhzp2Bu
+T7HsySpOLI0gVJsN7aiLvmTQee3yEsZ9uhaLIfnSkx0TmUE2uKLFt7RHtnuKbL2h
+ZXDwWwoHAgMBAAECggEAIPA0E4/pnFpCjid75FY9RXf8Mcuz3Tmo1MHUYQTJ9OW2
+EInnk6zun2U8Kr8Kvn7485JT+qwJ+ASKzk/BYGAIuq3TRiAL+Bu3xKUCWJ/9EXA3
+I49LkKpkZ/Xh3WvUdpgo0ylinRZslq2OgfIkLieHsZpIqLnmYaQmax0nP6C0873g
+jJUw8KQjkwWI3bn87IncGJ9rLlLT0VSW+O9XoxDsVCvn9vVUaij9uOzOmIgZ09lu
+7SHSJeSR/TbewR5gbta9cuZ3Q8BjbtNRlgucicn2t+qriq2I9Bof7dwK/khvrqpx
+YJokjAP6x3DLPPe7zG0JcHF3FXM0t2pw2d7UEYdOsQKBgQDmfYYiPRHF08Tf+xQZ
+lg3qSEA/n4I0EtqR8svW7CWKXxEoJXTO7kn1RnJRQtxvhg3xqXxKSEDeHKd+oeN2
+JsrHrf8KknaH1n3+CFTJ67V5HzkxxbZPHp4S5uDPo5FsIbRZbb+QmjUvwdXGw/zB
++DppDSe/tbX6hSA1MNkTsjUt1QKBgQDSWhDg0QWAu01c1MHNPog3cxC//hG+qotk
+ETgRmInVgaolEt4FyRGEfk7fqOGAqmSYRm2HhJ5sgck/S9o9JZqGFHg1gcpmCTkB
+4RRRZn7QuFSIBO5xRYiK6I+VCIkkcfGg4Ha/HvTP6wQpN2wlT3RBl/mSwjHeFNC6
+HUYFR/RaawKBgQCySOPpNf26XO0LJ4ZLqEMJNmvkCrjHGNJSVFER5MXA+3ok6Jwq
+uC0i+SPR8XrbFQFSLXxDZRIv/FAe5pAwQx9VRyRhBBuFRQdd6QnUymsrzlgKRNmY
+56D0E/xPAEGrN4LuLbMg4fdEApYeUlj/nMdpnNBjPOYPaswX+Lngv1bdJQKBgQCU
+bYEjYdpkL8YzDt2BmfI8TjEviHO0+lpJTe0mXWBFC62nY1zO8EYwG4BEScJ1K8a3
+vFplGatAHYSH6Vohc3tJyP/Zoa/TuAZF0TCpD43EcY0UPYaS3uGuQtOt8cvzr4M0
+Za7kxU8xtz/EZZsl6J67+iTc7bKKZl2yNh3GdDNz6QKBgQCwU7Acmwa7zk/OfJ9E
+YM53Tg7y4dOvMaVZXbb406aI0Hx3WCHzIyybhg9I3KojPRPd5zceELiSvnVVYUcf
+v13T59qQzdAd5N4vgt33j6mK+zTWV9FLS8AQIpzbYrVjhUUn7kRdFdVSvT6YRuVu
+mTm/z5lmvdP8clYUC3nUDt0gfQ==
+-----END PRIVATE KEY-----
+"""
 META = {"io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {}}
 SERVER = None
+
+
+class QuietHTTPServer(http.server.ThreadingHTTPServer):
+    def handle_error(self, _request, _client_address):
+        pass
 
 
 class Backend(http.server.BaseHTTPRequestHandler):
@@ -411,6 +465,35 @@ class Interop(unittest.TestCase):
         finally:
             destination.shutdown()
             destination.server_close()
+            thread.join()
+
+    def test_https_rejects_self_signed_certificate(self):
+        cert = self.cwd / "self-signed-cert.pem"
+        key = self.cwd / "self-signed-key.pem"
+        cert.write_text(SELF_SIGNED_CERT)
+        key.write_text(SELF_SIGNED_KEY)
+        backend = QuietHTTPServer(("127.0.0.1", 0), Backend)
+        backend.daemon_threads = True
+        backend.requests = queue.Queue()
+        backend.started = threading.Event()
+        backend.release = threading.Event()
+        backend.redirect_to = "/v1/images/generations"
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(cert, key)
+        backend.socket = context.wrap_socket(backend.socket, server_side=True)
+        thread = threading.Thread(target=backend.serve_forever, daemon=True)
+        thread.start()
+        try:
+            output = self.cwd / "rejected.png"
+            session = self.session(BASE_URL=f"https://127.0.0.1:{backend.server_port}/v1")
+            reply = session.request("tools/call", {"name": "generate_image",
+                                                   "arguments": {"prompt": "x", "output_path": str(output)}})
+            self.assertTrue("error" in reply or reply["result"].get("isError"), reply)
+            self.assertFalse(output.exists())
+            self.assertTrue(backend.requests.empty())
+        finally:
+            backend.shutdown()
+            backend.server_close()
             thread.join()
 
 
